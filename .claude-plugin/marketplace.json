@@ -1,0 +1,13 @@
+{
+  "name": "clockwork-perf",
+  "owner": {
+    "name": "s-nao"
+  },
+  "plugins": [
+    {
+      "name": "clockwork-perf",
+      "source": "./",
+      "description": "Before/after performance comparison for Laravel apps using itsgoingd/clockwork, over HTTP only."
+    }
+  ]
+}
