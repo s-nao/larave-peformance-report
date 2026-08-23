@@ -1,0 +1,8 @@
+{
+  "name": "clockwork-perf",
+  "description": "Before/after performance comparison for Laravel apps using itsgoingd/clockwork — measures query/command counts and response times over HTTP and detects N+1-style duplicate access patterns.",
+  "version": "0.1.0",
+  "author": {
+    "name": "s-nao"
+  }
+}
