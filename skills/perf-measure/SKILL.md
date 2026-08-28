@@ -1,11 +1,11 @@
 ---
 name: perf-measure
-description: Measure and compare before/after performance for a Laravel app that has itsgoingd/clockwork installed and enabled, purely over HTTP (no docker exec, SSH, or filesystem access to the target app needed). Detects N+1-style duplicate database-query or Redis-cache-access patterns (repeated per-row queries, repeated single-key cache reads instead of a batched query) and writes a Japanese Markdown report with 概要/検出したもの/改善の詳細 sections. Use this whenever the user wants to verify a performance fix actually helped, compare a slow route against an optimized one, quantify an N+1 fix, benchmark a caching change, or generate a before/after performance report for a Laravel/Clockwork app — even if they don't say "Clockwork" explicitly, e.g. "did my eager-loading fix actually help", "compare these two endpoints", "how much faster is this now", "prove this query optimization worked".
+description: Measure Laravel app performance over HTTP via itsgoingd/clockwork (no docker exec, SSH, or filesystem access needed), in either of two modes — evaluate a single route on its own, or compare a before/after pair. Detects N+1-style duplicate database-query or Redis-cache-access patterns (repeated per-row queries, repeated single-key cache reads instead of a batched query) and writes a Japanese Markdown report. Use this whenever the user wants to check how a route currently performs, verify a performance fix actually helped, compare a slow route against an optimized one, quantify an N+1 fix, benchmark a caching change, or generate a performance report for a Laravel/Clockwork app — even if they don't say "Clockwork" explicitly, e.g. "how does this route perform", "did my eager-loading fix actually help", "compare these two endpoints", "how much faster is this now", "prove this query optimization worked".
 ---
 
 # perf-measure
 
-Compares a "before" route against an "after" route on a Laravel app that has
+Measures Laravel routes on an app that has
 [itsgoingd/clockwork](https://underground.works/clockwork/) installed and
 `CLOCKWORK_ENABLE=true` (or running in a local/debug environment where
 Clockwork defaults to enabled). Clockwork exposes a public HTTP endpoint,
@@ -16,17 +16,34 @@ endpoint directly, so **the only requirement on the target app is that it's
 reachable over HTTP with Clockwork enabled** — no access to its filesystem,
 container, or source is needed.
 
+## Two modes
+
+- **Evaluate mode** — measure one route on its own: op count, response
+  time, memory, and any N+1-style duplicate patterns detected in it. Use
+  this when there's no "after" route yet — e.g. checking how a route
+  currently performs, or getting a baseline before making a fix.
+- **Compare mode** — measure a "before" route against an "after" route and
+  report the delta. Use this once a fix exists (a second route, a feature
+  flag, or the same route after the fix has been deployed) to quantify the
+  improvement.
+
+A natural flow is evaluate mode first (baseline + find the N+1 culprit),
+then fix the code, then compare mode (old behavior vs. new) once there's
+something to compare against. But jump straight to whichever mode fits what
+the user is asking for.
+
 ## When this does and doesn't apply
 
-Before running this, confirm (or have the user confirm) two things:
+Before running this, confirm (or have the user confirm):
 
 1. The target app has `itsgoingd/clockwork` installed and Clockwork is
    actually recording requests. A quick check: `curl -sD - <baseUrl>/<any-route> -o /dev/null` and look for an `X-Clockwork-Id` header. No header means Clockwork isn't enabled there (or the URL doesn't hit a Laravel-routed request) — nothing here will work until that's fixed, and that's an app-config problem, not something this skill can route around.
-2. You have two concrete routes to compare — a "before" and an "after".
-   If the user only describes one route or a vague area of the app ("the
-   product page is slow"), help them find or construct the "after" URL first
-   (e.g. a feature-flagged/optimized variant, or a second route the app
-   already exposes) rather than guessing.
+2. For compare mode, you have two concrete routes — a "before" and an
+   "after". If the user only describes one route or a vague area of the app
+   ("the product page is slow") and wants a comparison, help them find or
+   construct the "after" URL first (e.g. a feature-flagged/optimized
+   variant, or a second route the app already exposes) rather than guessing.
+   If no "after" exists yet, use evaluate mode instead.
 
 ## Running it
 
@@ -40,7 +57,19 @@ target app's container (that's just a way to reach a `php` binary; the
 script still talks to the app over plain HTTP, it does not need to run
 *inside* that container specifically).
 
-**Single scenario (shorthand flags):**
+**Single scenario, evaluate mode (shorthand flags, one route):**
+
+```bash
+php "${CLAUDE_PLUGIN_ROOT}/skills/perf-measure/scripts/perf-measure.php" \
+  --base-url=http://localhost:8080 \
+  --title="商品一覧 現状評価" \
+  --metric=database \
+  --label="対象" --path=/products \
+  --requests=5 \
+  --output=performance-report.md
+```
+
+**Single scenario, compare mode (shorthand flags, before/after):**
 
 ```bash
 php "${CLAUDE_PLUGIN_ROOT}/skills/perf-measure/scripts/perf-measure.php" \
@@ -54,8 +83,9 @@ php "${CLAUDE_PLUGIN_ROOT}/skills/perf-measure/scripts/perf-measure.php" \
 ```
 
 **Multiple scenarios (config file)** — write a JSON file when the user wants
-to compare more than one before/after pair in a single report (e.g. one DB
-scenario and one cache scenario):
+more than one scenario in a single report. Evaluate-mode scenarios (a
+`route` key) and compare-mode scenarios (`before`/`after` keys) can be mixed
+freely:
 
 ```json
 {
@@ -74,6 +104,11 @@ scenario and one cache scenario):
       "metric": "redis",
       "before": {"label": "改善前 (個別GET)", "path": "/products/popularity-slow"},
       "after":  {"label": "改善後 (MGET)", "path": "/products/popularity-fast"}
+    },
+    {
+      "title": "注文一覧の現状評価",
+      "metric": "database",
+      "route": {"label": "対象", "path": "/orders"}
     }
   ]
 }
@@ -107,9 +142,10 @@ yet rather than reporting misleading numbers.
 The script prints per-request progress and a summary to stdout as it runs,
 then writes the full report to the `--output` path (default
 `./performance-report.md` in the current working directory). Report it back
-to the user with the key numbers (op-count reduction, response-time change)
-rather than just saying "done, check the file" — that's the part they
-actually asked for.
+to the user with the key numbers rather than just saying "done, check the
+file" — that's the part they actually asked for. For compare mode that's
+the op-count reduction and response-time change; for evaluate mode it's the
+op count / response time themselves plus any duplicate patterns found.
 
 If a route returns no `X-Clockwork-Id`, the script prints why and skips it;
 surface that reason to the user instead of silently retrying — it usually

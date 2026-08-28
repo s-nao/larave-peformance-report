@@ -12,13 +12,27 @@
  * No docker/SSH/filesystem access to the target app is required — only
  * network reachability to its base URL with Clockwork enabled.
  *
+ * Two modes, auto-selected by which flags/keys are present:
+ *
+ *   - Evaluate mode (one route): measure a single route on its own — op
+ *     count, response time, and any N+1-style duplicate patterns detected
+ *     in that one route. No "after" route required.
+ *   - Compare mode (before/after): the original behavior — measure two
+ *     routes and report the delta between them.
+ *
  * Usage:
  *   php perf-measure.php --scenarios=scenarios.json [--requests=5] [--output=performance-report.md]
+ *
+ *   # Evaluate mode: single route
+ *   php perf-measure.php --base-url=http://localhost:8080 --title="..." --metric=database \
+ *       --label="対象" --path=/products
+ *
+ *   # Compare mode: before/after
  *   php perf-measure.php --base-url=http://localhost:8080 --title="..." --metric=database \
  *       --before-label="改善前" --before-path=/products \
  *       --after-label="改善後" --after-path=/products-optimized
  *
- * scenarios.json shape:
+ * scenarios.json shape (mix evaluate- and compare-mode scenarios freely):
  *   {
  *     "baseUrl": "http://localhost:8080",
  *     "requests": 5,
@@ -29,6 +43,11 @@
  *         "metric": "database",
  *         "before": {"label": "改善前", "path": "/products"},
  *         "after":  {"label": "改善後", "path": "/products-optimized"}
+ *       },
+ *       {
+ *         "title": "商品一覧の現状評価",
+ *         "metric": "database",
+ *         "route": {"label": "対象", "path": "/products"}
  *       }
  *     ]
  *   }
@@ -74,25 +93,36 @@ function buildConfig(array $args): array
         return $config;
     }
 
-    // Inline single-scenario shorthand.
-    $required = ['base-url', 'before-path', 'after-path'];
-    foreach ($required as $key) {
-        if (! isset($args[$key])) {
-            fwrite(STDERR, "missing --{$key} (or pass --scenarios=<file.json> instead)\n");
-            exit(1);
-        }
+    if (! isset($args['base-url'])) {
+        fwrite(STDERR, "missing --base-url (or pass --scenarios=<file.json> instead)\n");
+        exit(1);
+    }
+
+    // Inline single-scenario shorthand: evaluate mode (--path only) or
+    // compare mode (--before-path/--after-path), whichever flags are given.
+    if (isset($args['path'])) {
+        $scenario = [
+            'title' => $args['title'] ?? 'Evaluation',
+            'metric' => $args['metric'] ?? 'database',
+            'route' => ['label' => $args['label'] ?? '対象', 'path' => $args['path']],
+        ];
+    } elseif (isset($args['before-path']) && isset($args['after-path'])) {
+        $scenario = [
+            'title' => $args['title'] ?? 'Comparison',
+            'metric' => $args['metric'] ?? 'database',
+            'before' => ['label' => $args['before-label'] ?? '改善前', 'path' => $args['before-path']],
+            'after' => ['label' => $args['after-label'] ?? '改善後', 'path' => $args['after-path']],
+        ];
+    } else {
+        fwrite(STDERR, "missing --path (evaluate mode) or --before-path/--after-path (compare mode), or pass --scenarios=<file.json> instead\n");
+        exit(1);
     }
 
     return [
         'baseUrl' => $args['base-url'],
         'requests' => (int) ($args['requests'] ?? 5),
         'output' => $args['output'] ?? 'performance-report.md',
-        'scenarios' => [[
-            'title' => $args['title'] ?? 'Comparison',
-            'metric' => $args['metric'] ?? 'database',
-            'before' => ['label' => $args['before-label'] ?? '改善前', 'path' => $args['before-path']],
-            'after' => ['label' => $args['after-label'] ?? '改善後', 'path' => $args['after-path']],
-        ]],
+        'scenarios' => [$scenario],
     ];
 }
 
@@ -317,6 +347,55 @@ function shortClassName(string $fqcn): string
     return end($parts);
 }
 
+/** Append a single-route (evaluate mode) section to $lines in place. */
+function writeEvaluateSection(array &$lines, array $scenario, array $labels): void
+{
+    $route = $scenario['route'];
+
+    $lines[] = '### 概要';
+    $lines[] = '';
+    $lines[] = "- 対象: `{$route['path']}`";
+    $lines[] = "- {$labels['op_label']}: 平均 {$route['op_count_avg']}(min {$route['op_count_min']} / max {$route['op_count_max']})";
+    $lines[] = "- 応答時間: 平均 {$route['duration_avg']}ms(min {$route['duration_min']} / max {$route['duration_max']})";
+    $lines[] = "- {$labels['op_duration_label']}: {$route['op_duration_avg']}ms";
+    $lines[] = "- メモリ使用量: {$route['memory_avg_kb']}KB";
+    $lines[] = '';
+
+    $lines[] = '### 検出したもの';
+    $lines[] = '';
+    $lines[] = '**同一パターンの繰り返し**';
+    $lines[] = '';
+    if (empty($route['duplicate_groups'])) {
+        $lines[] = '(同一パターンが閾値以上繰り返された箇所はありませんでした。ただし1サンプルのみの判定のため、問題なしの確証ではありません)';
+        $lines[] = '';
+    } else {
+        $lines[] = '| 実行回数 | パターン | 呼び出し元 |';
+        $lines[] = '|---:|---|---|';
+        foreach ($route['duplicate_groups'] as $group) {
+            $pattern = str_replace('|', '\\|', $group['pattern']);
+            $lines[] = "| {$group['count']} | `{$pattern}` | {$group['call_site']} |";
+        }
+        $lines[] = '';
+    }
+
+    if ($scenario['metric'] === 'database' && ! empty($route['models_retrieved'])) {
+        $lines[] = '**モデル取得回数**';
+        $lines[] = '';
+        $lines[] = '| モデル | 取得回数 |';
+        $lines[] = '|---|---:|';
+        foreach ($route['models_retrieved'] as $model => $count) {
+            $lines[] = '| '.shortClassName($model)." | {$count} |";
+        }
+        $lines[] = '';
+    }
+
+    $share = $route['duration_avg'] > 0 ? round($route['op_duration_avg'] / $route['duration_avg'] * 100, 1) : 0;
+    $lines[] = "**{$labels['op_duration_label']}が応答時間全体に占める割合**";
+    $lines[] = '';
+    $lines[] = "- {$labels['op_duration_label']} {$route['op_duration_avg']}ms / 応答時間 {$route['duration_avg']}ms ({$share}%)";
+    $lines[] = '';
+}
+
 function writeReport(array $scenarioSummaries, int $requestCount, string $outputPath, array $metricLabels): void
 {
     $lines = [];
@@ -327,11 +406,18 @@ function writeReport(array $scenarioSummaries, int $requestCount, string $output
     $lines[] = '';
 
     foreach ($scenarioSummaries as $scenario) {
-        [$before, $after] = [$scenario['before'], $scenario['after']];
         $labels = $metricLabels[$scenario['metric']] ?? $metricLabels['database'];
 
         $lines[] = "## シナリオ: {$scenario['title']}";
         $lines[] = '';
+
+        if ($scenario['mode'] === 'evaluate') {
+            writeEvaluateSection($lines, $scenario, $labels);
+
+            continue;
+        }
+
+        [$before, $after] = [$scenario['before'], $scenario['after']];
 
         $lines[] = '### 概要';
         $lines[] = '';
@@ -426,8 +512,11 @@ function main(): int
     foreach ($config['scenarios'] as $scenario) {
         echo "=== {$scenario['title']} ===\n";
 
+        $isEvaluate = isset($scenario['route']);
+        $sideKeys = $isEvaluate ? ['route'] : ['before', 'after'];
+
         $sides = [];
-        foreach (['before', 'after'] as $side) {
+        foreach ($sideKeys as $side) {
             $route = $scenario[$side];
             $url = $baseUrl.$route['path'];
             echo "Measuring {$route['label']} ({$route['path']}) ...\n";
@@ -457,19 +546,17 @@ function main(): int
             $sides[$side] = summarizeSamples($route, $samples, $scenario['metric']);
         }
 
-        if (! empty($sides['before']['duplicate_groups'])) {
-            echo "  {$sides['before']['label']}: possible N+1 patterns detected —\n";
-            foreach ($sides['before']['duplicate_groups'] as $group) {
+        $reportSide = $isEvaluate ? $sides['route'] : $sides['before'];
+        if (! empty($reportSide['duplicate_groups'])) {
+            echo "  {$reportSide['label']}: possible N+1 patterns detected —\n";
+            foreach ($reportSide['duplicate_groups'] as $group) {
                 echo "    x{$group['count']}  {$group['pattern']}  ({$group['call_site']})\n";
             }
         }
 
-        $scenarioSummaries[] = [
-            'title' => $scenario['title'],
-            'metric' => $scenario['metric'],
-            'before' => $sides['before'],
-            'after' => $sides['after'],
-        ];
+        $scenarioSummaries[] = $isEvaluate
+            ? ['title' => $scenario['title'], 'metric' => $scenario['metric'], 'mode' => 'evaluate', 'route' => $sides['route']]
+            : ['title' => $scenario['title'], 'metric' => $scenario['metric'], 'mode' => 'compare', 'before' => $sides['before'], 'after' => $sides['after']];
     }
 
     writeReport($scenarioSummaries, $requestCount, $config['output'], $metricLabels);
