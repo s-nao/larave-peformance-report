@@ -1,0 +1,522 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Laravel / Django / Go / Rust 比較</title><style>:root{color-scheme:light dark;--bg:#fff;--fg:#191919;--sub:#666;--line:#e5e5e5;--s0:#257de0;--s1:#f47230;--s2:#00b894;--s3:#f2a600;--s4:#ee7fac;--s5:#008a17;--s6:#6a4ce2;--s7:#9a9a9a;}
+@media (prefers-color-scheme:dark){:root{--bg:#191919;--fg:#efefef;--sub:#9c9c9c;--line:#333;--s0:#338ced;--s1:#e76624;--s2:#00a888;--s3:#d28e05;--s4:#e24d8b;--s5:#0aac23;--s6:#9887ef;--s7:#707070;}}
+body{font:14px/1.6 system-ui,sans-serif;background:var(--bg);color:var(--fg);max-width:1040px;margin:0 auto;padding:24px}
+h2{margin:36px 0 4px;font-size:18px} h3{font-size:14px;margin:16px 0 6px} p,small{color:var(--sub)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+figure{margin:0;border:1px solid var(--line);border-radius:10px;padding:12px} figcaption{margin-bottom:6px;font-weight:600}
+.row{display:grid;grid-template-columns:56px 1fr 52px;gap:8px;align-items:center;margin:4px 0} .row.wide{grid-template-columns:56px 1fr 80px} .row.rt{grid-template-columns:72px 1fr 52px} .row.bt{grid-template-columns:88px 1fr 44px}
+.v{text-align:right;font-variant-numeric:tabular-nums} .t i{display:block;height:14px;min-width:2px;border-radius:0 4px 4px 0}
+.laravel{background:var(--s0)} .django{background:var(--s1)} .go{background:var(--s2)} .rust{background:var(--s3)}
+.stack{display:flex;gap:2px;height:22px} .stack i{min-width:2px;font:11px/22px system-ui;color:#000;text-align:center;overflow:hidden}
+.c0{background:var(--s0)}.c1{background:var(--s1)}.c2{background:var(--s2)}.c3{background:var(--s3)}.c4{background:var(--s4)}.c5{background:var(--s5)}.c6{background:var(--s6)}.c7{background:var(--s7)}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px} .legend b{display:inline-block;width:10px;height:10px;margin-right:4px;border-radius:2px}
+.scroll{overflow-x:auto} table{border-collapse:collapse;font-size:12px;width:100%} td,th{border-bottom:1px solid var(--line);padding:4px 8px;text-align:right;white-space:nowrap}
+th:first-child{text-align:left} summary{cursor:pointer;margin-top:28px}.file{margin:10px 0 2px;font-size:11px} pre{margin:0;overflow-x:auto;border:1px solid var(--line);border-radius:8px;padding:10px;font-size:11.5px;line-height:1.5}
+details summary{margin-top:10px} h2{border-bottom:2px solid var(--line);padding-bottom:4px} h4{font-size:13px;margin:14px 0 6px}
+.text td,.text th{white-space:normal;text-align:left;vertical-align:top} td,th{vertical-align:top} nav a{margin-right:14px;color:inherit} .text tr:first-child th,.text th:first-child{white-space:nowrap}</style></head><body>
+<h1>Laravel / Django / Go / Rust 比較</h1>
+<p>PHP (Laravel) から Python (Django) への移行を考えるための比較です。言語だけでなく、フレームワーク・ORM・実行環境を含む<b>構成全体</b>を比べています。
+Mac上のDockerで測ったので、絶対値より実装間の差を見てください。</p>
+<nav><a href="#top">先に結論</a><a href="#web">1. Web</a><a href="#batch">2. バッチ</a><a href="#todo">3. 検証していないこと</a></nav>
+
+<details><summary>用語</summary><div class="scroll text"><table><tr><th>用語</th><th>意味</th></tr><tr><th>req/s</th><td>1秒あたりに処理できたリクエスト数。大きいほど良い</td></tr><tr><th>p99</th><td>100回中99回はこの時間以内に応答する、という時間。遅いときの目安</td></tr><tr><th>CPU時間/件</th><td>1リクエストの処理にアプリがCPUを使った時間</td></tr><tr><th>ORM</th><td>SQLを直接書かずに、プログラムのオブジェクトとしてDBを扱う仕組み</td></tr><tr><th>N+1</th><td>一覧を1回読んだあと、行ごとに追加のクエリを出してしまう書き方</td></tr><tr><th>Valkey</th><td>Redis互換のキャッシュサーバー</td></tr><tr><th>MGET</th><td>複数のキーを1回の往復で読むRedis/Valkeyの命令</td></tr><tr><th>UPSERT</th><td>行がなければ追加、あれば更新するSQL。複数行をまとめて書ける</td></tr><tr><th>素直な書き方</th><td>分割や一括化の工夫をせず、そのまま書いた版</td></tr></table></div></details>
+
+<h2 id="top">0. 先に結論</h2>
+<h3>移行元と移行先の比較 (Laravel → Django)</h3><div class="scroll"><table><tr><th>Laravel → Django</th><th>req/s</th><th>CPU ms/件</th><th>p99 ms</th><th>メモリ MiB</th></tr><tr><th>商品一覧</th><td>199 → 167</td><td>9.42 → 11.4</td><td>143 → 206</td><td>121 → 414</td></tr><tr><th>商品一覧 (N+1)</th><td>20.8 → 13.1</td><td>93.9 → 147</td><td>845 → 1,801</td><td>119 → 391</td></tr><tr><th>人気度 (一括取得)</th><td>218 → 226</td><td>9.04 → 8.60</td><td>121 → 161</td><td>121 → 379</td></tr><tr><th>人気度 (1件ずつ)</th><td>112 → 94.2</td><td>17.1 → 19.7</td><td>191 → 252</td><td>120 → 367</td></tr><tr><th>注文一覧 (50件)</th><td>201 → 217</td><td>5.43 → 4.80</td><td>146 → 173</td><td>88.2 → 355</td></tr><tr><th>注文一覧 (2万件)</th><td>4.08 → 1.67</td><td>481 → 1,098</td><td>1,331 → 4,150</td><td>715 → 478</td></tr></table></div>
+<p>req/sは大きいほど良く、CPU時間・p99・メモリは小さいほど良い値です。</p>
+<h3>分かったこと</h3><div class="scroll text"><table><tr><th>区分</th><th>分かったこと</th><th>確からしさ</th></tr><tr><th>Web</th><td>DjangoにするだけではLaravelから一貫して速くはならない。大量描画やN+1の画面ではDjangoのCPU時間が大きく増える。p99は全6画面でDjangoが長く、通常の画面のメモリは約3〜4倍 (gunicornの4×4設定は調整していない)</td><td>中</td></tr><tr><th>Web</th><td>(W1) 全6画面で、GoとRustの処理量はLaravelとDjangoより多い。改善後の商品一覧では約2.0〜2.6倍、DBが制約とみられる注文一覧 (50件) では約1.1〜1.2倍</td><td>高</td></tr><tr><th>Web</th><td>商品一覧のN+1解消は全実装で約8〜13倍の改善。改善後の商品一覧での実装間の差 (約2.6倍) より大きい</td><td>高</td></tr><tr><th>Web</th><td>人気度のValkey一括化は1.6〜2.4倍で、同じ画面の実装間の差 (2.9〜4.1倍) より小さい</td><td>高</td></tr><tr><th>Web</th><td>注文一覧 (50件) はDB CPUが183〜199% (DB・Valkey・負荷ツールで共有する2コア、上限200%) で、req/sは201〜244。DBか共有コアが制約になっている可能性がある</td><td>中</td></tr><tr><th>Web</th><td>(W4) Djangoの実行系をCPython 3.13から変えた場合の処理量は、3.14で-1〜+9%、PyPy (純Pythonドライバ) で-9〜+98% (2万件の画面を除くと-9〜+26%)。PyPyは最大メモリが約929〜1048MiBに増える (3.13は361〜447MiB)</td><td>中</td></tr><tr><th>バッチ</th><td>(B1) 素直な書き方では、3つの処理すべてでLaravelが最も遅い (CSV出力 31.9秒、Django 3.14は11.0秒)。分割・一括処理にすると、CSV出力1.7〜4.0秒、集計0.9〜2.5秒、更新0.5〜1.1秒になる</td><td>中</td></tr><tr><th>バッチ</th><td>注文の更新は、DBで合計して一括で書くと約40倍以上速い</td><td>高</td></tr><tr><th>バッチ</th><td>分割して読むと最大メモリが大きく減る (100万件: 構造体を作るままの Go 170→12MiB、Rust 288→6MiB。モデル生成もやめた Laravel 1218→52MiB、Django 618→50MiB)。読み込みの速度改善の幅は実装で違う</td><td>高</td></tr><tr><th>バッチ</th><td>分割すると速くならない例もある。RustのCSV出力は1.1→1.7秒と遅くなった (原因は調べていない)</td><td>中</td></tr></table></div>
+<p>「高」は、今回の条件で複数回・複数の実装に共通して観測できたことです。本番環境でも同じになるという意味ではありません。
+移行するかどうかは、この比較だけでは決められません (移行の工数、認証、登録・更新は比較していません)。</p>
+
+<h2 id="web">1. Web (画面を返すリクエスト)</h2>
+<p>ここで比べたのはHTMLの画面を返すリクエストです。<b>JSONを返すAPIは測っていません。</b></p>
+<h3>1-1. 何を検証するか</h3>
+<div class="scroll text"><table><tr><th>問い</th><th>内容</th><th>見る指標</th></tr><tr><th>W1</th><td>同じDB・同じ画面で、処理量と資源の使い方はどれだけ違うか</td><td>req/s、CPU時間/件、最大メモリ、p99</td></tr><tr><th>W2</th><td>クエリやキャッシュの使い方の改善は、実装の差と比べてどれだけ効くか</td><td>改善前後のreq/s、SELECT数 (商品一覧)、Redis CPU時間 (人気度)</td></tr><tr><th>W3</th><td>LaravelからDjangoにすると、応答時間と必要な資源はどう変わるか</td><td>req/s、CPU時間、p99、メモリ</td></tr><tr><th>W4</th><td>Pythonの実行系でどれだけ変わるか</td><td>req/s、CPU時間、メモリ</td></tr></table></div>
+<h3>1-2. どういうコードを書いたか</h3>
+<p>6画面を4実装で作りました。ORMを中心に実装し、共通の取得条件はモデル層・リポジトリ層に置いています (N+1を見せる改善前の画面は、コントローラー側でクエリを呼びます)。</p>
+<div class="scroll text"><table><tr><th>画面</th><th>内容</th><th>狙い</th></tr><tr><th>商品一覧 (N+1)</th><td>商品300件を、1件ごとに3クエリ</td><td>N+1</td></tr><tr><th>商品一覧</th><td>まとめて取得</td><td>N+1の改善</td></tr><tr><th>人気度 (1件ずつ)</th><td>Valkeyを1件ずつ読む</td><td>往復回数</td></tr><tr><th>人気度 (一括取得)</th><td>MGETでまとめて読む</td><td>往復の改善</td></tr><tr><th>注文一覧 (2万件)</th><td>全件を表示</td><td>大量描画</td></tr><tr><th>注文一覧 (50件)</th><td>ページ分割</td><td>表示件数を絞る</td></tr></table></div>
+<svg viewBox="0 0 960 250" role="img" aria-label="構成図: 負荷ツールから4つのアプリに順番にアクセスし、各アプリは共有のMySQLとValkeyを使う" style="width:100%;font-size:13px" fill="none" stroke="currentColor">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor" stroke="none"/></marker></defs>
+<rect x="10" y="95" width="130" height="60" rx="8"/><path d="M140 125H190M190 30V220" /><path d="M190 30H228" marker-end="url(#a)"/><path d="M190 90H228" marker-end="url(#a)"/><path d="M190 160H228" marker-end="url(#a)"/><path d="M190 220H228" marker-end="url(#a)"/>
+<rect x="230" y="5" width="420" height="50" rx="8"/><rect x="230" y="65" width="420" height="50" rx="8"/><rect x="230" y="135" width="420" height="50" rx="8"/><rect x="230" y="195" width="420" height="50" rx="8"/>
+<path d="M650 30H710M650 90H710M650 160H710M650 220H710M710 30V220"/><path d="M710 80H778" marker-end="url(#a)"/><path d="M710 180H778" marker-end="url(#a)"/>
+<rect x="780" y="50" width="170" height="60" rx="8"/><rect x="780" y="150" width="170" height="60" rx="8"/>
+<g fill="currentColor" stroke="none" text-anchor="middle"><text x="75" y="130">oha (負荷)</text>
+<text x="440" y="35">Laravel: nginx → php-fpm ×16</text><text x="440" y="95">Django: gunicorn 4プロセス × 4スレッド</text>
+<text x="440" y="165">Go: net/http + GORM (バイナリ1個)</text><text x="440" y="225">Rust: axum + SeaORM (バイナリ1個)</text>
+<text x="865" y="85">MySQL 8.0 (共有)</text><text x="865" y="185">Valkey (共有)</text></g></svg>
+<h4>改善前: 商品一覧のN+1 (商品ごとに3クエリ)</h4><details><summary>Laravel</summary><p class='file'>laravel/src/app/Http/Controllers/ShopController.php</p><pre><code>public function index(): View
+{
+    $products = Product::query()-&gt;latest()-&gt;latest(&#x27;id&#x27;)-&gt;take(300)-&gt;get();
+
+    $items = $products-&gt;map(function (Product $product) {
+        $category = Category::find($product-&gt;category_id);
+
+        $reviewCount = DB::table(&#x27;reviews&#x27;)
+            -&gt;where(&#x27;product_id&#x27;, $product-&gt;id)
+            -&gt;count();
+
+        $avgRating = DB::table(&#x27;reviews&#x27;)
+            -&gt;where(&#x27;product_id&#x27;, $product-&gt;id)
+            -&gt;avg(&#x27;rating&#x27;);
+
+        return [
+            &#x27;id&#x27; =&gt; $product-&gt;id,
+            &#x27;name&#x27; =&gt; $product-&gt;name,
+            &#x27;price&#x27; =&gt; $product-&gt;price,
+            &#x27;stock&#x27; =&gt; $product-&gt;stock,
+            &#x27;category_name&#x27; =&gt; $category?-&gt;name,
+            &#x27;review_count&#x27; =&gt; $reviewCount,
+            &#x27;avg_rating&#x27; =&gt; $avgRating ? round($avgRating, 1) : null,
+        ];
+    });
+
+    return view(&#x27;shop.index&#x27;, [
+        &#x27;items&#x27; =&gt; $items,
+        &#x27;mode&#x27; =&gt; &#x27;slow&#x27;,
+    ]);
+}</code></pre></details><details><summary>Django</summary><p class='file'>django/shop/views/products.py</p><pre><code>def slow(request):
+    &quot;&quot;&quot;改善前: 商品ごとに3クエリ (N+1)&quot;&quot;&quot;
+    items = []
+    for p in Product.objects.latest_first()[:300]:
+        category = Category.objects.filter(pk=p.category_id).first()
+        reviews = Review.objects.filter(product_id=p.id)
+        items.append(product_item(p, category.name if category else None,
+                                  review_count=reviews.count(), avg_rating=rating(reviews.average_rating())))
+    return render(request, &quot;shop/index.html&quot;, {&quot;items&quot;: items, &quot;mode&quot;: &quot;slow&quot;})</code></pre></details><details><summary>Go</summary><p class='file'>go/internal/handler/product.go</p><pre><code>func (h *Handler) productsSlow(r *http.Request) (string, *view.Page, error) {
+	ctx := r.Context()
+	products, err := h.Products.Latest(ctx)
+	if err != nil {
+		return &quot;&quot;, nil, err
+	}
+	items := make([]view.Item, 0, len(products))
+	for _, p := range products {
+		category, err := h.Products.Category(ctx, p.CategoryID)
+		if err != nil {
+			return &quot;&quot;, nil, err
+		}
+		it := view.NewItem(p, category.Name)
+		if it.ReviewCount, err = h.Products.ReviewCount(ctx, p.ID); err != nil {
+			return &quot;&quot;, nil, err
+		}
+		avg, err := h.Products.AverageRating(ctx, p.ID)
+		if err != nil {
+			return &quot;&quot;, nil, err
+		}
+		it.AvgRating = view.Rating(avg)
+		items = append(items, it)
+	}
+	return &quot;index.html&quot;, &amp;view.Page{Mode: &quot;slow&quot;, Items: items}, nil
+}</code></pre></details><details><summary>Rust</summary><p class='file'>rust/src/controllers/product.rs</p><pre><code>pub async fn slow(State(app): State&lt;App&gt;) -&gt; Page {
+    let mut items = Vec::new();
+    for p in repo::latest_products(&amp;app.db).await? {
+        let category = repo::category(&amp;app.db, p.category_id).await?.map(|c| c.name).unwrap_or_default();
+        items.push(Item {
+            review_count: repo::review_count(&amp;app.db, p.id).await?,
+            avg_rating: rating(repo::average_rating(&amp;app.db, p.id).await?),
+            ..Item::new(&amp;p.name, &amp;category, p.price, p.stock)
+        });
+    }
+    render(IndexPage { mode: &quot;slow&quot;, items })
+}</code></pre></details><h4>改善前後: Valkeyを1件ずつ → まとめて (MGET)</h4><details><summary>Laravel</summary><p class='file'>laravel/src/app/Http/Controllers/PopularityController.php</p><pre><code>public function slow(): View
+{
+    $products = $this-&gt;baseProductQuery();
+
+    $items = $products-&gt;map(function (Product $product) {
+        $key = &quot;popularity:{$product-&gt;id}&quot;;
+        $score = Redis::get($key);
+
+        if ($score === null) {
+            $score = $this-&gt;computePopularity($product-&gt;id);
+            Redis::set($key, $score, &#x27;EX&#x27;, self::CACHE_TTL_SECONDS);
+        }
+
+        return $this-&gt;toItem($product, (int) $score);
+    });
+
+    return view(&#x27;shop.popularity&#x27;, [
+        &#x27;items&#x27; =&gt; $items,
+        &#x27;mode&#x27; =&gt; &#x27;slow&#x27;,
+    ]);
+}</code></pre><p class='file'>laravel/src/app/Http/Controllers/PopularityController.php</p><pre><code>public function fast(): View
+{
+    $products = $this-&gt;baseProductQuery();
+
+    $keys = $products-&gt;map(fn (Product $product) =&gt; &quot;popularity:{$product-&gt;id}&quot;)-&gt;all();
+    $scores = array_combine($keys, Redis::mget($keys));
+
+    $missing = [];
+    foreach ($scores as $key =&gt; $score) {
+        if ($score === null) {
+            $productId = (int) str_replace(&#x27;popularity:&#x27;, &#x27;&#x27;, $key);
+            $missing[$key] = $this-&gt;computePopularity($productId);
+        }
+    }
+
+    if ($missing) {
+        Redis::pipeline(function ($pipe) use ($missing) {
+            foreach ($missing as $key =&gt; $score) {
+                $pipe-&gt;set($key, $score, &#x27;EX&#x27;, self::CACHE_TTL_SECONDS);
+            }
+        });
+        $scores = array_merge($scores, $missing);
+    }
+
+    $items = $products-&gt;map(fn (Product $product) =&gt; $this-&gt;toItem(
+        $product,
+        (int) $scores[&quot;popularity:{$product-&gt;id}&quot;]
+    ));
+
+    return view(&#x27;shop.popularity&#x27;, [
+        &#x27;items&#x27; =&gt; $items,
+        &#x27;mode&#x27; =&gt; &#x27;fast&#x27;,
+    ]);
+}</code></pre></details><details><summary>Django</summary><p class='file'>django/shop/popularity.py</p><pre><code>def get_each(ids):
+    &quot;&quot;&quot;改善前: 1件ずつ GET/SET&quot;&quot;&quot;
+    scores = []
+    for i in ids:
+        score = cache.get(_key(i))
+        if score is None:
+            score = _compute(i)
+            cache.set(_key(i), score, ex=TTL)
+        scores.append(int(score))
+    return scores</code></pre><p class='file'>django/shop/popularity.py</p><pre><code>def get_many(ids):
+    &quot;&quot;&quot;改善後: MGET + パイプライン&quot;&quot;&quot;
+    scores = cache.mget([_key(i) for i in ids])
+    pipe = cache.pipeline(transaction=False)
+    for n, (i, score) in enumerate(zip(ids, scores)):
+        if score is None:
+            scores[n] = _compute(i)
+            pipe.set(_key(i), scores[n], ex=TTL)
+    pipe.execute()
+    return [int(s) for s in scores]</code></pre></details><details><summary>Go</summary><p class='file'>go/internal/cache/popularity.go</p><pre><code>func (c *Popularity) Each(ctx context.Context, ids []int) ([]int, error) {
+	out := make([]int, len(ids))
+	for i, id := range ids {
+		score, err := c.Client.Get(ctx, key(id)).Int()
+		if err == redis.Nil {
+			score = compute(id)
+			err = c.Client.Set(ctx, key(id), score, ttl).Err()
+		}
+		if err != nil {
+			return nil, err
+		}
+		out[i] = score
+	}
+	return out, nil
+}</code></pre><p class='file'>go/internal/cache/popularity.go</p><pre><code>func (c *Popularity) Many(ctx context.Context, ids []int) ([]int, error) {
+	keys := make([]string, len(ids))
+	for i, id := range ids {
+		keys[i] = key(id)
+	}
+	vals, err := c.Client.MGet(ctx, keys...).Result()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]int, len(ids))
+	pipe := c.Client.Pipeline()
+	for i, v := range vals {
+		s, ok := v.(string)
+		if ok {
+			out[i], err = strconv.Atoi(s)
+			ok = err == nil // 壊れた値は計算し直す
+		}
+		if !ok {
+			out[i] = compute(ids[i])
+			pipe.Set(ctx, keys[i], out[i], ttl)
+		}
+	}
+	err = nil
+	if pipe.Len() &gt; 0 {
+		_, err = pipe.Exec(ctx)
+	}
+	return out, err
+}</code></pre></details><details><summary>Rust</summary><p class='file'>rust/src/cache.rs</p><pre><code>pub async fn each(mut conn: ConnectionManager, ids: &amp;[u64]) -&gt; RedisResult&lt;Vec&lt;u64&gt;&gt; {
+    let mut scores = Vec::with_capacity(ids.len());
+    for &amp;id in ids {
+        let cached: Option&lt;u64&gt; = conn.get(key(id)).await?;
+        scores.push(match cached {
+            Some(v) =&gt; v,
+            None =&gt; {
+                let _: () = conn.set_ex(key(id), compute(id), TTL).await?;
+                compute(id)
+            }
+        });
+    }
+    Ok(scores)
+}</code></pre><p class='file'>rust/src/cache.rs</p><pre><code>pub async fn many(mut conn: ConnectionManager, ids: &amp;[u64]) -&gt; RedisResult&lt;Vec&lt;u64&gt;&gt; {
+    let keys: Vec&lt;String&gt; = ids.iter().map(|&amp;id| key(id)).collect();
+    let cached: Vec&lt;Option&lt;u64&gt;&gt; = redis::cmd(&quot;MGET&quot;).arg(&amp;keys).query_async(&amp;mut conn).await?;
+    let mut pipe = redis::pipe();
+    let mut missed = false;
+    let scores = ids
+        .iter()
+        .zip(cached)
+        .map(|(&amp;id, v)| {
+            v.unwrap_or_else(|| {
+                missed = true;
+                pipe.set_ex(key(id), compute(id), TTL).ignore();
+                compute(id)
+            })
+        })
+        .collect();
+    if missed {
+        let _: () = pipe.query_async(&amp;mut conn).await?;
+    }
+    Ok(scores)
+}</code></pre></details><h4>商品 + カテゴリ + レビュー件数・平均 (N+1を直した版)</h4><details><summary>Laravel</summary><p class='file'>laravel/src/app/Http/Controllers/ShopController.php</p><pre><code>public function indexOptimized(): View
+{
+    $products = Product::query()
+        -&gt;with(&#x27;category&#x27;)
+        -&gt;withCount(&#x27;reviews&#x27;)
+        -&gt;withAvg(&#x27;reviews&#x27;, &#x27;rating&#x27;)
+        -&gt;latest()-&gt;latest(&#x27;id&#x27;)
+        -&gt;take(300)
+        -&gt;get();</code></pre></details><details><summary>Django</summary><p class='file'>django/shop/querysets.py</p><pre><code>class ProductQuerySet(LatestQuerySet):
+    def with_category(self):
+        return self.prefetch_related(&quot;category&quot;)
+
+    def with_review_stats(self):
+        from .models import Review
+
+        reviews = Review.objects.filter(product=OuterRef(&quot;pk&quot;)).values(&quot;product&quot;)
+        return self.annotate(
+            reviews_count=Coalesce(Subquery(reviews.annotate(c=Count(&quot;*&quot;)).values(&quot;c&quot;)), 0),
+            reviews_avg=Subquery(reviews.annotate(a=Avg(&quot;rating&quot;)).values(&quot;a&quot;)),
+        )</code></pre><p class='file'>django/shop/views/products.py</p><pre><code>def fast(request):
+    &quot;&quot;&quot;改善後: まとめて取得&quot;&quot;&quot;
+    products = Product.objects.latest_first().with_category().with_review_stats()[:300]
+    items = [product_item(p, p.category.name, review_count=p.reviews_count, avg_rating=rating(p.reviews_avg))
+             for p in products]
+    return render(request, &quot;shop/index.html&quot;, {&quot;items&quot;: items, &quot;mode&quot;: &quot;fast&quot;})</code></pre></details><details><summary>Go</summary><p class='file'>go/internal/repository/product.go</p><pre><code>func (r *Products) LatestWithStats(ctx context.Context) ([]model.Product, error) {
+	db := r.DB.WithContext(ctx)
+	reviews := func() *gorm.DB {
+		return r.DB.Model(&amp;model.Review{}).Where(&quot;reviews.product_id = products.id&quot;)
+	}
+	var out []model.Product
+	err := db.Select(&quot;products.*, (?) AS reviews_count, (?) AS reviews_avg&quot;,
+		reviews().Select(&quot;COUNT(*)&quot;), reviews().Select(&quot;AVG(rating)&quot;)).
+		Preload(&quot;Category&quot;).Scopes(latest(&quot;products&quot;)).Limit(300).Find(&amp;out).Error
+	return out, err
+}</code></pre></details><details><summary>Rust</summary><p class='file'>rust/src/repository/product.rs</p><pre><code>fn reviews_of_product() -&gt; SelectStatement {
+    Query::select()
+        .from(review::Entity)
+        .and_where(Expr::col((review::Entity, review::Column::ProductId)).equals((product::Entity, product::Column::Id)))
+        .to_owned()
+}</code></pre><p class='file'>rust/src/repository/product.rs</p><pre><code>pub async fn latest_with_stats(db: &amp;DbConn) -&gt; Result&lt;Vec&lt;ProductStats&gt;, DbErr&gt; {
+    let count = reviews_of_product().expr(Expr::col(review::Column::Id).count()).to_owned();
+    let avg = reviews_of_product()
+        .expr(Func::cast_as(Func::avg(Expr::col(review::Column::Rating)), Alias::new(&quot;DOUBLE&quot;)))
+        .to_owned();
+    latest()
+        .expr_as(subquery(count), &quot;reviews_count&quot;)
+        .expr_as(subquery(avg), &quot;reviews_avg&quot;)
+        .into_model()
+        .all(db)
+        .await
+}</code></pre></details><h4>注文 + 明細の件数・合計 (数量 × 単価)</h4><details><summary>Laravel</summary><p class='file'>laravel/src/app/Models/Order.php</p><pre><code>public function scopeWithItemTotal(Builder $query): void
+{
+    $query-&gt;withSum(&#x27;items as items_sum_price&#x27;, DB::raw(&#x27;quantity * price&#x27;));
+}</code></pre></details><details><summary>Django</summary><p class='file'>django/shop/querysets.py</p><pre><code>class OrderQuerySet(LatestQuerySet):
+    def with_user(self):
+        return self.prefetch_related(&quot;user&quot;)
+
+    def with_item_stats(self):
+        from .models import OrderItem
+
+        items = OrderItem.objects.filter(order=OuterRef(&quot;pk&quot;)).values(&quot;order&quot;)
+        return self.annotate(
+            items_count=Coalesce(Subquery(items.annotate(c=Count(&quot;*&quot;)).values(&quot;c&quot;)), 0),
+            items_sum=Coalesce(Subquery(items.annotate(s=Sum(F(&quot;quantity&quot;) * F(&quot;price&quot;))).values(&quot;s&quot;)), 0),
+        )</code></pre></details><details><summary>Go</summary><p class='file'>go/internal/repository/order.go</p><pre><code>func (r *Orders) withStats(ctx context.Context) *gorm.DB {
+	items := func() *gorm.DB {
+		return r.DB.Model(&amp;model.OrderItem{}).Where(&quot;order_items.order_id = orders.id&quot;)
+	}
+	return r.DB.WithContext(ctx).
+		Select(&quot;orders.*, (?) AS items_count, (?) AS items_sum&quot;,
+			items().Select(&quot;COUNT(*)&quot;), items().Select(&quot;COALESCE(SUM(quantity * price), 0)&quot;)).
+		Preload(&quot;User&quot;).Scopes(latest(&quot;orders&quot;))
+}</code></pre></details><details><summary>Rust</summary><p class='file'>rust/src/repository/order.rs</p><pre><code>fn with_stats() -&gt; Select&lt;order::Entity&gt; {
+    let count = items_of_order().expr(Expr::col(order_item::Column::Id).count()).to_owned();
+    let sum = items_of_order()
+        .expr(Func::cast_as(
+            Func::coalesce([Func::sum(Expr::col(order_item::Column::Quantity).mul(Expr::col(order_item::Column::Price))).into(), Expr::val(0).into()]),
+            Alias::new(&quot;UNSIGNED&quot;),
+        ))
+        .to_owned();
+    order::Entity::find()
+        .expr_as(subquery(count), &quot;items_count&quot;)
+        .expr_as(subquery(sum), &quot;items_sum&quot;)
+        .order_by_desc(order::Column::CreatedAt)
+        .order_by_desc(order::Column::Id)
+}</code></pre></details>
+<h3>1-3. どういうテスト設計か</h3>
+<h4>版と設定</h4><div class="scroll text"><table><tr><th>実装</th><th>版</th><th>実行時の設定</th></tr><tr><th>Laravel</th><td>PHP 8.3 / Laravel 13.26</td><td>nginx + php-fpm 16ワーカー固定。opcache有効、config・route・viewキャッシュあり、APP_DEBUG=false</td></tr><tr><th>Django</th><td>CPython 3.13 / Django 5.2</td><td>gunicorn 4プロセス×4スレッド。DEBUG=False</td></tr><tr><th>Go</th><td>Go 1.24 / GORM 1.25</td><td>net/http。DB接続プール16</td></tr><tr><th>Rust</th><td>axum 0.8 / SeaORM 1.1</td><td>releaseビルド。DB接続プール16</td></tr></table></div>
+<h4>データと計測機</h4><div class="scroll text"><table><tr><th>項目</th><th>内容</th></tr><tr><th>DB・キャッシュ</th><td>MySQL 8.0、Valkey 7 (4実装で共有)</td></tr><tr><th>データ件数</th><td>ユーザー2,000、カテゴリ30、商品5,000、レビュー19,995、注文20,000、注文明細60,000</td></tr><tr><th>計測機</th><td>Apple M1 ProのMac上のDocker Desktop (4 CPU / 8GB)</td></tr></table></div>
+<h4>測り方</h4>
+<div class="scroll text"><table><tr><th>項目</th><th>内容</th></tr><tr><th>出力の一致</th><td>13個のURL (ページ番号の境界を含む) で、画面本文のテキストが4実装で同じことを確認 (記録は bench/parity.txt)。HTMLの構造やリンク先は対象外</td></tr><tr><th>負荷</th><td>ohaで1実装・1画面ずつ。同時16接続 (2万件の画面は4)。3秒のウォームアップ後に10秒×5回 (2万件の画面は60秒×5回) の中央値</td></tr><tr><th>条件</th><td>アプリは2コア。メモリ上限2GB (Laravelはphp-fpmのみ、値はnginx込み)。DB・Valkey・負荷ツールは別の2コアを共有</td></tr><tr><th>接続の使い方</th><td>各実装の設定のまま: LaravelはリクエストごとにDB・Valkeyへ接続 (predis、永続接続なし)、DjangoはDB接続を60秒再利用、Goは接続プール、RustはValkey接続1本を多重化。この違いも結果に含まれる</td></tr><tr><th>ばらつき</th><td>5回の中で最大約1.7倍ぶれた画面がある。別の回の計測では、同じ構成でも約15%違うことがあった。1〜2割の差は順位とみなさない</td></tr><tr><th>測り方</th><td>CPU時間はDocker APIの累積値の差。メモリは0.5秒間隔で観測した最大 (瞬間的なピークは見逃すことがある)</td></tr><tr><th>エラー</th><td>200以外と通信エラーの合計。今回は0件</td></tr><tr><th>ないもの</th><td>単体テスト、長時間の負荷試験</td></tr></table></div>
+<h3>1-4. 実際の結果</h3>
+<h4>処理量 (大きいほど良い)</h4><div class="scroll"><table><tr><th>画面 (req/s)</th><th>Laravel</th><th>Django</th><th>Go</th><th>Rust</th></tr><tr><th>商品一覧</th><td>199</td><td>167</td><td>402</td><td>433</td></tr><tr><th>商品一覧 (N+1)</th><td>20.8</td><td>13.1</td><td>48.9</td><td>40.4</td></tr><tr><th>人気度 (一括取得)</th><td>218</td><td>226</td><td>560</td><td>624</td></tr><tr><th>人気度 (1件ずつ)</th><td>112</td><td>94.2</td><td>256</td><td>390</td></tr><tr><th>注文一覧 (50件)</th><td>201</td><td>217</td><td>240</td><td>244</td></tr><tr><th>注文一覧 (2万件)</th><td>4.08</td><td>1.67</td><td>9.60</td><td>19.4</td></tr></table></div>
+<p>注文一覧の2万件と50件は、表示件数も同時接続数 (4と16) も違うので、前後の倍率は比べないでください。</p>
+<h4>LaravelからDjangoにするとどう変わるか (W3)</h4><p>画面ごとの値は、冒頭の「移行元と移行先の比較」の表です。</p>
+<p>改善後の3画面のCPU時間は、Djangoが Laravel の0.9〜1.2倍。商品一覧 (N+1) は1.6倍、2万件の表示は2.3倍です。</p>
+<h4>改善の効果 (W2)</h4><div class="scroll"><table><tr><th>改善前後の req/s の倍率</th><th>Laravel</th><th>Django</th><th>Go</th><th>Rust</th></tr><tr><th>商品一覧: N+1 → まとめて取得</th><td>9.5倍</td><td>12.8倍</td><td>8.2倍</td><td>10.7倍</td></tr><tr><th>商品一覧: SELECT数</th><td>901 → 2</td><td>902 → 4</td><td>901 → 2</td><td>901 → 2</td></tr><tr><th>人気度: Valkeyを1件ずつ → まとめて</th><td>1.9倍</td><td>2.4倍</td><td>2.2倍</td><td>1.6倍</td></tr><tr><th>人気度: Valkeyの CPU ms/件</th><td>5.99 → 0.21</td><td>6.43 → 0.12</td><td>2.44 → 0.09</td><td>1.51 → 0.08</td></tr></table></div>
+<p>SELECT数はMySQL全体のカウンターの差です。DjangoのSELECT 4には、接続を作るときの問い合わせが混ざった可能性があります (推測)。</p>
+<h3>1-5. 詳細結果</h3>
+<h4>Dockerの軽さ (小さいほど良い)</h4><p>イメージサイズは docker images の値を記録したもの (bench/images.json、LaravelはPHPとnginxの合計)。</p><div class="grid">
+<figure><figcaption>イメージサイズ <small>MB</small></figcaption><div class="row" title="Laravel: 598 MB"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:100.0%"></i></span><span class="v">598</span></div><div class="row" title="Django: 189 MB"><span class="n">Django</span><span class="t"><i class="django" style="width:31.6%"></i></span><span class="v">189</span></div><div class="row" title="Go: 14.0 MB"><span class="n">Go</span><span class="t"><i class="go" style="width:2.3%"></i></span><span class="v">14.0</span></div><div class="row" title="Rust: 38.0 MB"><span class="n">Rust</span><span class="t"><i class="rust" style="width:6.4%"></i></span><span class="v">38.0</span></div></figure><figure><figcaption>起動直後のメモリ <small>MiB</small></figcaption><div class="row" title="Laravel: 39.2 MiB"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:25.3%"></i></span><span class="v">39.2</span></div><div class="row" title="Django: 155 MiB"><span class="n">Django</span><span class="t"><i class="django" style="width:100.0%"></i></span><span class="v">155</span></div><div class="row" title="Go: 2.65 MiB"><span class="n">Go</span><span class="t"><i class="go" style="width:1.7%"></i></span><span class="v">2.65</span></div><div class="row" title="Rust: 1.00 MiB"><span class="n">Rust</span><span class="t"><i class="rust" style="width:0.6%"></i></span><span class="v">1.00</span></div></figure><figure><figcaption>再起動から初回応答まで <small>秒</small></figcaption><div class="row" title="Laravel: 1.15 秒"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:74.8%"></i></span><span class="v">1.15</span></div><div class="row" title="Django: 1.52 秒"><span class="n">Django</span><span class="t"><i class="django" style="width:99.3%"></i></span><span class="v">1.52</span></div><div class="row" title="Go: 0.49 秒"><span class="n">Go</span><span class="t"><i class="go" style="width:32.0%"></i></span><span class="v">0.49</span></div><div class="row" title="Rust: 1.53 秒"><span class="n">Rust</span><span class="t"><i class="rust" style="width:100.0%"></i></span><span class="v">1.53</span></div></figure>
+<figure><figcaption>負荷中の最大メモリ (商品一覧) <small>MiB</small></figcaption><div class="row" title="Laravel: 121 MiB"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:29.2%"></i></span><span class="v">121</span></div><div class="row" title="Django: 414 MiB"><span class="n">Django</span><span class="t"><i class="django" style="width:100.0%"></i></span><span class="v">414</span></div><div class="row" title="Go: 14.7 MiB"><span class="n">Go</span><span class="t"><i class="go" style="width:3.6%"></i></span><span class="v">14.7</span></div><div class="row" title="Rust: 61.5 MiB"><span class="n">Rust</span><span class="t"><i class="rust" style="width:14.9%"></i></span><span class="v">61.5</span></div></figure></div>
+<details><summary>1リクエストあたりのアプリCPU時間 (W1)</summary><div class="grid"><figure><figcaption>商品一覧 <small>ms</small></figcaption><div class="row" title="Laravel: 9.42 ms"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:82.3%"></i></span><span class="v">9.42</span></div><div class="row" title="Django: 11.4 ms"><span class="n">Django</span><span class="t"><i class="django" style="width:100.0%"></i></span><span class="v">11.4</span></div><div class="row" title="Go: 3.43 ms"><span class="n">Go</span><span class="t"><i class="go" style="width:29.9%"></i></span><span class="v">3.43</span></div><div class="row" title="Rust: 0.86 ms"><span class="n">Rust</span><span class="t"><i class="rust" style="width:7.5%"></i></span><span class="v">0.86</span></div></figure><figure><figcaption>商品一覧 (N+1) <small>ms</small></figcaption><div class="row" title="Laravel: 93.9 ms"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:63.7%"></i></span><span class="v">93.9</span></div><div class="row" title="Django: 147 ms"><span class="n">Django</span><span class="t"><i class="django" style="width:100.0%"></i></span><span class="v">147</span></div><div class="row" title="Go: 29.6 ms"><span class="n">Go</span><span class="t"><i class="go" style="width:20.1%"></i></span><span class="v">29.6</span></div><div class="row" title="Rust: 43.3 ms"><span class="n">Rust</span><span class="t"><i class="rust" style="width:29.4%"></i></span><span class="v">43.3</span></div></figure><figure><figcaption>人気度 (一括取得) <small>ms</small></figcaption><div class="row" title="Laravel: 9.04 ms"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:100.0%"></i></span><span class="v">9.04</span></div><div class="row" title="Django: 8.60 ms"><span class="n">Django</span><span class="t"><i class="django" style="width:95.1%"></i></span><span class="v">8.60</span></div><div class="row" title="Go: 2.55 ms"><span class="n">Go</span><span class="t"><i class="go" style="width:28.2%"></i></span><span class="v">2.55</span></div><div class="row" title="Rust: 0.90 ms"><span class="n">Rust</span><span class="t"><i class="rust" style="width:9.9%"></i></span><span class="v">0.90</span></div></figure><figure><figcaption>人気度 (1件ずつ) <small>ms</small></figcaption><div class="row" title="Laravel: 17.1 ms"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:86.6%"></i></span><span class="v">17.1</span></div><div class="row" title="Django: 19.7 ms"><span class="n">Django</span><span class="t"><i class="django" style="width:100.0%"></i></span><span class="v">19.7</span></div><div class="row" title="Go: 5.67 ms"><span class="n">Go</span><span class="t"><i class="go" style="width:28.7%"></i></span><span class="v">5.67</span></div><div class="row" title="Rust: 3.73 ms"><span class="n">Rust</span><span class="t"><i class="rust" style="width:18.9%"></i></span><span class="v">3.73</span></div></figure><figure><figcaption>注文一覧 (50件) <small>ms</small></figcaption><div class="row" title="Laravel: 5.43 ms"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:100.0%"></i></span><span class="v">5.43</span></div><div class="row" title="Django: 4.80 ms"><span class="n">Django</span><span class="t"><i class="django" style="width:88.4%"></i></span><span class="v">4.80</span></div><div class="row" title="Go: 1.23 ms"><span class="n">Go</span><span class="t"><i class="go" style="width:22.6%"></i></span><span class="v">1.23</span></div><div class="row" title="Rust: 0.57 ms"><span class="n">Rust</span><span class="t"><i class="rust" style="width:10.5%"></i></span><span class="v">0.57</span></div></figure><figure><figcaption>注文一覧 (2万件) <small>ms</small></figcaption><div class="row" title="Laravel: 481 ms"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:43.8%"></i></span><span class="v">481</span></div><div class="row" title="Django: 1,098 ms"><span class="n">Django</span><span class="t"><i class="django" style="width:100.0%"></i></span><span class="v">1,098</span></div><div class="row" title="Go: 197 ms"><span class="n">Go</span><span class="t"><i class="go" style="width:18.0%"></i></span><span class="v">197</span></div><div class="row" title="Rust: 27.8 ms"><span class="n">Rust</span><span class="t"><i class="rust" style="width:2.5%"></i></span><span class="v">27.8</span></div></figure></div></details>
+<details><summary>処理量のグラフ</summary><div class="grid"><figure><figcaption>商品一覧 <small>req/s</small></figcaption><div class="row" title="Laravel: 199 req/s"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:45.8%"></i></span><span class="v">199</span></div><div class="row" title="Django: 167 req/s"><span class="n">Django</span><span class="t"><i class="django" style="width:38.6%"></i></span><span class="v">167</span></div><div class="row" title="Go: 402 req/s"><span class="n">Go</span><span class="t"><i class="go" style="width:92.7%"></i></span><span class="v">402</span></div><div class="row" title="Rust: 433 req/s"><span class="n">Rust</span><span class="t"><i class="rust" style="width:100.0%"></i></span><span class="v">433</span></div></figure><figure><figcaption>商品一覧 (N+1) <small>req/s</small></figcaption><div class="row" title="Laravel: 20.8 req/s"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:42.6%"></i></span><span class="v">20.8</span></div><div class="row" title="Django: 13.1 req/s"><span class="n">Django</span><span class="t"><i class="django" style="width:26.7%"></i></span><span class="v">13.1</span></div><div class="row" title="Go: 48.9 req/s"><span class="n">Go</span><span class="t"><i class="go" style="width:100.0%"></i></span><span class="v">48.9</span></div><div class="row" title="Rust: 40.4 req/s"><span class="n">Rust</span><span class="t"><i class="rust" style="width:82.5%"></i></span><span class="v">40.4</span></div></figure><figure><figcaption>人気度 (一括取得) <small>req/s</small></figcaption><div class="row" title="Laravel: 218 req/s"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:34.9%"></i></span><span class="v">218</span></div><div class="row" title="Django: 226 req/s"><span class="n">Django</span><span class="t"><i class="django" style="width:36.2%"></i></span><span class="v">226</span></div><div class="row" title="Go: 560 req/s"><span class="n">Go</span><span class="t"><i class="go" style="width:89.7%"></i></span><span class="v">560</span></div><div class="row" title="Rust: 624 req/s"><span class="n">Rust</span><span class="t"><i class="rust" style="width:100.0%"></i></span><span class="v">624</span></div></figure><figure><figcaption>人気度 (1件ずつ) <small>req/s</small></figcaption><div class="row" title="Laravel: 112 req/s"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:28.8%"></i></span><span class="v">112</span></div><div class="row" title="Django: 94.2 req/s"><span class="n">Django</span><span class="t"><i class="django" style="width:24.2%"></i></span><span class="v">94.2</span></div><div class="row" title="Go: 256 req/s"><span class="n">Go</span><span class="t"><i class="go" style="width:65.6%"></i></span><span class="v">256</span></div><div class="row" title="Rust: 390 req/s"><span class="n">Rust</span><span class="t"><i class="rust" style="width:100.0%"></i></span><span class="v">390</span></div></figure><figure><figcaption>注文一覧 (50件) <small>req/s</small></figcaption><div class="row" title="Laravel: 201 req/s"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:82.3%"></i></span><span class="v">201</span></div><div class="row" title="Django: 217 req/s"><span class="n">Django</span><span class="t"><i class="django" style="width:89.1%"></i></span><span class="v">217</span></div><div class="row" title="Go: 240 req/s"><span class="n">Go</span><span class="t"><i class="go" style="width:98.3%"></i></span><span class="v">240</span></div><div class="row" title="Rust: 244 req/s"><span class="n">Rust</span><span class="t"><i class="rust" style="width:100.0%"></i></span><span class="v">244</span></div></figure><figure><figcaption>注文一覧 (2万件) <small>req/s</small></figcaption><div class="row" title="Laravel: 4.08 req/s"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:21.0%"></i></span><span class="v">4.08</span></div><div class="row" title="Django: 1.67 req/s"><span class="n">Django</span><span class="t"><i class="django" style="width:8.6%"></i></span><span class="v">1.67</span></div><div class="row" title="Go: 9.60 req/s"><span class="n">Go</span><span class="t"><i class="go" style="width:49.4%"></i></span><span class="v">9.60</span></div><div class="row" title="Rust: 19.4 req/s"><span class="n">Rust</span><span class="t"><i class="rust" style="width:100.0%"></i></span><span class="v">19.4</span></div></figure></div></details>
+<details><summary>アプリとDBのCPU使用率 (どこが上限か)</summary><p>アプリの上限は200% (2コア)。</p><h4>アプリ</h4><div class="grid"><figure><figcaption>商品一覧 <small>%</small></figcaption><div class="row" title="Laravel: 186 %"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:97.2%"></i></span><span class="v">186</span></div><div class="row" title="Django: 191 %"><span class="n">Django</span><span class="t"><i class="django" style="width:100.0%"></i></span><span class="v">191</span></div><div class="row" title="Go: 137 %"><span class="n">Go</span><span class="t"><i class="go" style="width:71.4%"></i></span><span class="v">137</span></div><div class="row" title="Rust: 37.6 %"><span class="n">Rust</span><span class="t"><i class="rust" style="width:19.7%"></i></span><span class="v">37.6</span></div></figure><figure><figcaption>商品一覧 (N+1) <small>%</small></figcaption><div class="row" title="Laravel: 196 %"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:100.0%"></i></span><span class="v">196</span></div><div class="row" title="Django: 194 %"><span class="n">Django</span><span class="t"><i class="django" style="width:99.2%"></i></span><span class="v">194</span></div><div class="row" title="Go: 145 %"><span class="n">Go</span><span class="t"><i class="go" style="width:74.4%"></i></span><span class="v">145</span></div><div class="row" title="Rust: 175 %"><span class="n">Rust</span><span class="t"><i class="rust" style="width:89.5%"></i></span><span class="v">175</span></div></figure><figure><figcaption>人気度 (一括取得) <small>%</small></figcaption><div class="row" title="Laravel: 197 %"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:100.0%"></i></span><span class="v">197</span></div><div class="row" title="Django: 193 %"><span class="n">Django</span><span class="t"><i class="django" style="width:98.0%"></i></span><span class="v">193</span></div><div class="row" title="Go: 142 %"><span class="n">Go</span><span class="t"><i class="go" style="width:72.3%"></i></span><span class="v">142</span></div><div class="row" title="Rust: 56.0 %"><span class="n">Rust</span><span class="t"><i class="rust" style="width:28.5%"></i></span><span class="v">56.0</span></div></figure><figure><figcaption>人気度 (1件ずつ) <small>%</small></figcaption><div class="row" title="Laravel: 192 %"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:100.0%"></i></span><span class="v">192</span></div><div class="row" title="Django: 186 %"><span class="n">Django</span><span class="t"><i class="django" style="width:96.9%"></i></span><span class="v">186</span></div><div class="row" title="Go: 146 %"><span class="n">Go</span><span class="t"><i class="go" style="width:75.9%"></i></span><span class="v">146</span></div><div class="row" title="Rust: 146 %"><span class="n">Rust</span><span class="t"><i class="rust" style="width:75.8%"></i></span><span class="v">146</span></div></figure><figure><figcaption>注文一覧 (50件) <small>%</small></figcaption><div class="row" title="Laravel: 109 %"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:100.0%"></i></span><span class="v">109</span></div><div class="row" title="Django: 102 %"><span class="n">Django</span><span class="t"><i class="django" style="width:93.4%"></i></span><span class="v">102</span></div><div class="row" title="Go: 29.2 %"><span class="n">Go</span><span class="t"><i class="go" style="width:26.7%"></i></span><span class="v">29.2</span></div><div class="row" title="Rust: 13.8 %"><span class="n">Rust</span><span class="t"><i class="rust" style="width:12.6%"></i></span><span class="v">13.8</span></div></figure><figure><figcaption>注文一覧 (2万件) <small>%</small></figcaption><div class="row" title="Laravel: 198 %"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:100.0%"></i></span><span class="v">198</span></div><div class="row" title="Django: 183 %"><span class="n">Django</span><span class="t"><i class="django" style="width:92.7%"></i></span><span class="v">183</span></div><div class="row" title="Go: 191 %"><span class="n">Go</span><span class="t"><i class="go" style="width:96.6%"></i></span><span class="v">191</span></div><div class="row" title="Rust: 54.0 %"><span class="n">Rust</span><span class="t"><i class="rust" style="width:27.3%"></i></span><span class="v">54.0</span></div></figure></div><h4>DB</h4><div class="grid"><figure><figcaption>商品一覧 <small>%</small></figcaption><div class="row" title="Laravel: 112 %"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:56.8%"></i></span><span class="v">112</span></div><div class="row" title="Django: 88.1 %"><span class="n">Django</span><span class="t"><i class="django" style="width:44.5%"></i></span><span class="v">88.1</span></div><div class="row" title="Go: 192 %"><span class="n">Go</span><span class="t"><i class="go" style="width:96.9%"></i></span><span class="v">192</span></div><div class="row" title="Rust: 198 %"><span class="n">Rust</span><span class="t"><i class="rust" style="width:100.0%"></i></span><span class="v">198</span></div></figure><figure><figcaption>商品一覧 (N+1) <small>%</small></figcaption><div class="row" title="Laravel: 177 %"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:89.3%"></i></span><span class="v">177</span></div><div class="row" title="Django: 115 %"><span class="n">Django</span><span class="t"><i class="django" style="width:57.8%"></i></span><span class="v">115</span></div><div class="row" title="Go: 191 %"><span class="n">Go</span><span class="t"><i class="go" style="width:96.4%"></i></span><span class="v">191</span></div><div class="row" title="Rust: 199 %"><span class="n">Rust</span><span class="t"><i class="rust" style="width:100.0%"></i></span><span class="v">199</span></div></figure><figure><figcaption>人気度 (一括取得) <small>%</small></figcaption><div class="row" title="Laravel: 84.3 %"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:44.1%"></i></span><span class="v">84.3</span></div><div class="row" title="Django: 78.3 %"><span class="n">Django</span><span class="t"><i class="django" style="width:40.9%"></i></span><span class="v">78.3</span></div><div class="row" title="Go: 181 %"><span class="n">Go</span><span class="t"><i class="go" style="width:94.3%"></i></span><span class="v">181</span></div><div class="row" title="Rust: 191 %"><span class="n">Rust</span><span class="t"><i class="rust" style="width:100.0%"></i></span><span class="v">191</span></div></figure><figure><figcaption>人気度 (1件ずつ) <small>%</small></figcaption><div class="row" title="Laravel: 44.8 %"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:37.6%"></i></span><span class="v">44.8</span></div><div class="row" title="Django: 31.9 %"><span class="n">Django</span><span class="t"><i class="django" style="width:26.7%"></i></span><span class="v">31.9</span></div><div class="row" title="Go: 80.5 %"><span class="n">Go</span><span class="t"><i class="go" style="width:67.6%"></i></span><span class="v">80.5</span></div><div class="row" title="Rust: 119 %"><span class="n">Rust</span><span class="t"><i class="rust" style="width:100.0%"></i></span><span class="v">119</span></div></figure><figure><figcaption>注文一覧 (50件) <small>%</small></figcaption><div class="row" title="Laravel: 183 %"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:91.7%"></i></span><span class="v">183</span></div><div class="row" title="Django: 184 %"><span class="n">Django</span><span class="t"><i class="django" style="width:92.5%"></i></span><span class="v">184</span></div><div class="row" title="Go: 199 %"><span class="n">Go</span><span class="t"><i class="go" style="width:99.7%"></i></span><span class="v">199</span></div><div class="row" title="Rust: 199 %"><span class="n">Rust</span><span class="t"><i class="rust" style="width:100.0%"></i></span><span class="v">199</span></div></figure><figure><figcaption>注文一覧 (2万件) <small>%</small></figcaption><div class="row" title="Laravel: 46.6 %"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:23.9%"></i></span><span class="v">46.6</span></div><div class="row" title="Django: 19.4 %"><span class="n">Django</span><span class="t"><i class="django" style="width:9.9%"></i></span><span class="v">19.4</span></div><div class="row" title="Go: 109 %"><span class="n">Go</span><span class="t"><i class="go" style="width:55.8%"></i></span><span class="v">109</span></div><div class="row" title="Rust: 195 %"><span class="n">Rust</span><span class="t"><i class="rust" style="width:100.0%"></i></span><span class="v">195</span></div></figure></div></details>
+<details><summary>CPU時間の内訳 (プロファイラー)</summary><p>帯は各実装を100%とした割合。右端のmsは負荷計測 (別の回) の実測CPU時間で、帯にカーソルを置くと出るmsはそれに割合を掛けた推定値です。プロファイラーが言語ごとに違うので目安です。</p><div class="legend"><span><b class="c0"></b>ORM・モデル</span><span><b class="c1"></b>テンプレート</span><span><b class="c2"></b>DBドライバ・通信</span><span><b class="c3"></b>Redis</span><span><b class="c4"></b>アプリのコード</span><span><b class="c5"></b>フレームワーク・HTTP</span><span><b class="c6"></b>GC・メモリ確保</span><span><b class="c7"></b>その他(ランタイム等)</span></div><h4>商品一覧</h4><div class="row wide"><span class="n">Laravel</span><span class="stack"><i class="c0" style="flex:32.0" title="ORM・モデル: 32% (約3.0ms)">32%</i><i class="c1" style="flex:6.0" title="テンプレート: 6% (約0.6ms)"></i><i class="c2" style="flex:44.0" title="DBドライバ・通信: 44% (約4.1ms)">44%</i><i class="c4" style="flex:1.0" title="アプリのコード: 1% (約0.1ms)"></i><i class="c5" style="flex:17.0" title="フレームワーク・HTTP: 17% (約1.6ms)">17%</i></span><span class="v">9.42 ms</span></div><div class="row wide"><span class="n">Django</span><span class="stack"><i class="c0" style="flex:8.0" title="ORM・モデル: 8% (約0.9ms)"></i><i class="c1" style="flex:51.0" title="テンプレート: 51% (約5.8ms)">51%</i><i class="c2" style="flex:22.0" title="DBドライバ・通信: 22% (約2.5ms)">22%</i><i class="c5" style="flex:18.0" title="フレームワーク・HTTP: 18% (約2.1ms)">18%</i></span><span class="v">11.4 ms</span></div><div class="row wide"><span class="n">Go</span><span class="stack"><i class="c0" style="flex:9.0" title="ORM・モデル: 9% (約0.3ms)">9%</i><i class="c1" style="flex:42.0" title="テンプレート: 42% (約1.4ms)">42%</i><i class="c2" style="flex:14.0" title="DBドライバ・通信: 14% (約0.5ms)">14%</i><i class="c4" style="flex:2.0" title="アプリのコード: 2% (約0.1ms)"></i><i class="c5" style="flex:2.0" title="フレームワーク・HTTP: 2% (約0.1ms)"></i><i class="c6" style="flex:30.0" title="GC・メモリ確保: 30% (約1.0ms)">30%</i><i class="c7" style="flex:2.0" title="その他(ランタイム等): 2% (約0.1ms)"></i></span><span class="v">3.43 ms</span></div><div class="row wide"><span class="n">Rust</span><span class="stack"><i class="c0" style="flex:10.0" title="ORM・モデル: 10% (約0.1ms)">10%</i><i class="c1" style="flex:14.0" title="テンプレート: 14% (約0.1ms)">14%</i><i class="c2" style="flex:46.0" title="DBドライバ・通信: 46% (約0.4ms)">46%</i><i class="c4" style="flex:3.0" title="アプリのコード: 3% (約0.0ms)"></i><i class="c5" style="flex:9.0" title="フレームワーク・HTTP: 9% (約0.1ms)">9%</i><i class="c6" style="flex:12.0" title="GC・メモリ確保: 12% (約0.1ms)">12%</i><i class="c7" style="flex:7.0" title="その他(ランタイム等): 7% (約0.1ms)"></i></span><span class="v">0.86 ms</span></div><h4>注文一覧 (2万件)</h4><div class="row wide"><span class="n">Laravel</span><span class="stack"><i class="c0" style="flex:78.0" title="ORM・モデル: 78% (約375.5ms)">78%</i><i class="c1" style="flex:11.0" title="テンプレート: 11% (約53.0ms)">11%</i><i class="c2" style="flex:5.0" title="DBドライバ・通信: 5% (約24.1ms)"></i><i class="c5" style="flex:5.0" title="フレームワーク・HTTP: 5% (約24.1ms)"></i><i class="c7" style="flex:1.0" title="その他(ランタイム等): 1% (約4.8ms)"></i></span><span class="v">481 ms</span></div><div class="row wide"><span class="n">Django</span><span class="stack"><i class="c0" style="flex:9.0" title="ORM・モデル: 9% (約98.8ms)">9%</i><i class="c1" style="flex:72.0" title="テンプレート: 72% (約790.8ms)">72%</i><i class="c2" style="flex:4.0" title="DBドライバ・通信: 4% (約43.9ms)"></i><i class="c5" style="flex:14.0" title="フレームワーク・HTTP: 14% (約153.8ms)">14%</i><i class="c7" style="flex:1.0" title="その他(ランタイム等): 1% (約11.0ms)"></i></span><span class="v">1,098 ms</span></div><div class="row wide"><span class="n">Go</span><span class="stack"><i class="c0" style="flex:6.0" title="ORM・モデル: 6% (約11.8ms)"></i><i class="c1" style="flex:55.0" title="テンプレート: 55% (約108.6ms)">55%</i><i class="c2" style="flex:8.0" title="DBドライバ・通信: 8% (約15.8ms)"></i><i class="c4" style="flex:1.0" title="アプリのコード: 1% (約2.0ms)"></i><i class="c6" style="flex:30.0" title="GC・メモリ確保: 30% (約59.2ms)">30%</i></span><span class="v">197 ms</span></div><div class="row wide"><span class="n">Rust</span><span class="stack"><i class="c0" style="flex:16.0" title="ORM・モデル: 16% (約4.5ms)">16%</i><i class="c1" style="flex:16.0" title="テンプレート: 16% (約4.5ms)">16%</i><i class="c2" style="flex:39.0" title="DBドライバ・通信: 39% (約10.9ms)">39%</i><i class="c4" style="flex:12.0" title="アプリのコード: 12% (約3.3ms)">12%</i><i class="c5" style="flex:3.0" title="フレームワーク・HTTP: 3% (約0.8ms)"></i><i class="c6" style="flex:13.0" title="GC・メモリ確保: 13% (約3.6ms)">13%</i><i class="c7" style="flex:2.0" title="その他(ランタイム等): 2% (約0.6ms)"></i></span><span class="v">27.8 ms</span></div></details>
+<details><summary>Pythonの実行系の比較 (W4)</summary><p>Django 5.2系を、CPython 3.13(基準)・3.14・3.13+純Pythonドライバ・PyPy 3.11+純Pythonドライバで動かした別の回の計測です。
+上の表の値とは直接比べないでください。PyPyとの差には、JITだけでなくドライバやDBユーザーの違いも含まれます。
+ウォームアップは初回20秒、2回目以降5秒です。</p>
+<h4>スループット (大きいほど良い)</h4><div class="grid"><figure><figcaption>商品一覧 <small>req/s</small></figcaption><div class="row rt" title="3.13: 158 req/s"><span class="n">3.13</span><span class="t"><i class="django" style="width:84.9%"></i></span><span class="v">158</span></div><div class="row rt" title="3.14: 172 req/s"><span class="n">3.14</span><span class="t"><i class="django" style="width:92.5%"></i></span><span class="v">172</span></div><div class="row rt" title="3.13 純Py: 148 req/s"><span class="n">3.13 純Py</span><span class="t"><i class="django" style="width:79.4%"></i></span><span class="v">148</span></div><div class="row rt" title="PyPy: 186 req/s"><span class="n">PyPy</span><span class="t"><i class="django" style="width:100.0%"></i></span><span class="v">186</span></div></figure><figure><figcaption>商品一覧 (N+1) <small>req/s</small></figcaption><div class="row rt" title="3.13: 12.7 req/s"><span class="n">3.13</span><span class="t"><i class="django" style="width:79.4%"></i></span><span class="v">12.7</span></div><div class="row rt" title="3.14: 13.1 req/s"><span class="n">3.14</span><span class="t"><i class="django" style="width:81.5%"></i></span><span class="v">13.1</span></div><div class="row rt" title="3.13 純Py: 9.88 req/s"><span class="n">3.13 純Py</span><span class="t"><i class="django" style="width:61.6%"></i></span><span class="v">9.88</span></div><div class="row rt" title="PyPy: 16.0 req/s"><span class="n">PyPy</span><span class="t"><i class="django" style="width:100.0%"></i></span><span class="v">16.0</span></div></figure><figure><figcaption>人気度 (一括取得) <small>req/s</small></figcaption><div class="row rt" title="3.13: 217 req/s"><span class="n">3.13</span><span class="t"><i class="django" style="width:89.5%"></i></span><span class="v">217</span></div><div class="row rt" title="3.14: 220 req/s"><span class="n">3.14</span><span class="t"><i class="django" style="width:90.7%"></i></span><span class="v">220</span></div><div class="row rt" title="3.13 純Py: 186 req/s"><span class="n">3.13 純Py</span><span class="t"><i class="django" style="width:76.7%"></i></span><span class="v">186</span></div><div class="row rt" title="PyPy: 242 req/s"><span class="n">PyPy</span><span class="t"><i class="django" style="width:100.0%"></i></span><span class="v">242</span></div></figure><figure><figcaption>人気度 (1件ずつ) <small>req/s</small></figcaption><div class="row rt" title="3.13: 98.6 req/s"><span class="n">3.13</span><span class="t"><i class="django" style="width:91.1%"></i></span><span class="v">98.6</span></div><div class="row rt" title="3.14: 97.2 req/s"><span class="n">3.14</span><span class="t"><i class="django" style="width:89.8%"></i></span><span class="v">97.2</span></div><div class="row rt" title="3.13 純Py: 88.0 req/s"><span class="n">3.13 純Py</span><span class="t"><i class="django" style="width:81.3%"></i></span><span class="v">88.0</span></div><div class="row rt" title="PyPy: 108 req/s"><span class="n">PyPy</span><span class="t"><i class="django" style="width:100.0%"></i></span><span class="v">108</span></div></figure><figure><figcaption>注文一覧 (50件) <small>req/s</small></figcaption><div class="row rt" title="3.13: 224 req/s"><span class="n">3.13</span><span class="t"><i class="django" style="width:99.5%"></i></span><span class="v">224</span></div><div class="row rt" title="3.14: 225 req/s"><span class="n">3.14</span><span class="t"><i class="django" style="width:100.0%"></i></span><span class="v">225</span></div><div class="row rt" title="3.13 純Py: 215 req/s"><span class="n">3.13 純Py</span><span class="t"><i class="django" style="width:95.6%"></i></span><span class="v">215</span></div><div class="row rt" title="PyPy: 204 req/s"><span class="n">PyPy</span><span class="t"><i class="django" style="width:90.7%"></i></span><span class="v">204</span></div></figure><figure><figcaption>注文一覧 (2万件) <small>req/s</small></figcaption><div class="row rt" title="3.13: 2.00 req/s"><span class="n">3.13</span><span class="t"><i class="django" style="width:50.6%"></i></span><span class="v">2.00</span></div><div class="row rt" title="3.14: 2.17 req/s"><span class="n">3.14</span><span class="t"><i class="django" style="width:55.0%"></i></span><span class="v">2.17</span></div><div class="row rt" title="3.13 純Py: 2.02 req/s"><span class="n">3.13 純Py</span><span class="t"><i class="django" style="width:51.2%"></i></span><span class="v">2.02</span></div><div class="row rt" title="PyPy: 3.95 req/s"><span class="n">PyPy</span><span class="t"><i class="django" style="width:100.0%"></i></span><span class="v">3.95</span></div></figure></div>
+<h4>1リクエストあたりのCPU時間 (小さいほど良い)</h4><div class="grid"><figure><figcaption>商品一覧 <small>ms</small></figcaption><div class="row rt" title="3.13: 11.4 ms"><span class="n">3.13</span><span class="t"><i class="django" style="width:86.0%"></i></span><span class="v">11.4</span></div><div class="row rt" title="3.14: 11.0 ms"><span class="n">3.14</span><span class="t"><i class="django" style="width:82.9%"></i></span><span class="v">11.0</span></div><div class="row rt" title="3.13 純Py: 13.3 ms"><span class="n">3.13 純Py</span><span class="t"><i class="django" style="width:100.0%"></i></span><span class="v">13.3</span></div><div class="row rt" title="PyPy: 9.28 ms"><span class="n">PyPy</span><span class="t"><i class="django" style="width:70.0%"></i></span><span class="v">9.28</span></div></figure><figure><figcaption>商品一覧 (N+1) <small>ms</small></figcaption><div class="row rt" title="3.13: 150 ms"><span class="n">3.13</span><span class="t"><i class="django" style="width:76.2%"></i></span><span class="v">150</span></div><div class="row rt" title="3.14: 148 ms"><span class="n">3.14</span><span class="t"><i class="django" style="width:75.3%"></i></span><span class="v">148</span></div><div class="row rt" title="3.13 純Py: 197 ms"><span class="n">3.13 純Py</span><span class="t"><i class="django" style="width:100.0%"></i></span><span class="v">197</span></div><div class="row rt" title="PyPy: 117 ms"><span class="n">PyPy</span><span class="t"><i class="django" style="width:59.6%"></i></span><span class="v">117</span></div></figure><figure><figcaption>人気度 (一括取得) <small>ms</small></figcaption><div class="row rt" title="3.13: 8.51 ms"><span class="n">3.13</span><span class="t"><i class="django" style="width:82.1%"></i></span><span class="v">8.51</span></div><div class="row rt" title="3.14: 8.33 ms"><span class="n">3.14</span><span class="t"><i class="django" style="width:80.4%"></i></span><span class="v">8.33</span></div><div class="row rt" title="3.13 純Py: 10.4 ms"><span class="n">3.13 純Py</span><span class="t"><i class="django" style="width:100.0%"></i></span><span class="v">10.4</span></div><div class="row rt" title="PyPy: 7.44 ms"><span class="n">PyPy</span><span class="t"><i class="django" style="width:71.8%"></i></span><span class="v">7.44</span></div></figure><figure><figcaption>人気度 (1件ずつ) <small>ms</small></figcaption><div class="row rt" title="3.13: 19.0 ms"><span class="n">3.13</span><span class="t"><i class="django" style="width:88.0%"></i></span><span class="v">19.0</span></div><div class="row rt" title="3.14: 19.3 ms"><span class="n">3.14</span><span class="t"><i class="django" style="width:89.2%"></i></span><span class="v">19.3</span></div><div class="row rt" title="3.13 純Py: 21.6 ms"><span class="n">3.13 純Py</span><span class="t"><i class="django" style="width:100.0%"></i></span><span class="v">21.6</span></div><div class="row rt" title="PyPy: 15.8 ms"><span class="n">PyPy</span><span class="t"><i class="django" style="width:73.4%"></i></span><span class="v">15.8</span></div></figure><figure><figcaption>注文一覧 (50件) <small>ms</small></figcaption><div class="row rt" title="3.13: 4.77 ms"><span class="n">3.13</span><span class="t"><i class="django" style="width:89.5%"></i></span><span class="v">4.77</span></div><div class="row rt" title="3.14: 4.63 ms"><span class="n">3.14</span><span class="t"><i class="django" style="width:87.0%"></i></span><span class="v">4.63</span></div><div class="row rt" title="3.13 純Py: 5.33 ms"><span class="n">3.13 純Py</span><span class="t"><i class="django" style="width:100.0%"></i></span><span class="v">5.33</span></div><div class="row rt" title="PyPy: 5.31 ms"><span class="n">PyPy</span><span class="t"><i class="django" style="width:99.7%"></i></span><span class="v">5.31</span></div></figure><figure><figcaption>注文一覧 (2万件) <small>ms</small></figcaption><div class="row rt" title="3.13: 950 ms"><span class="n">3.13</span><span class="t"><i class="django" style="width:96.6%"></i></span><span class="v">950</span></div><div class="row rt" title="3.14: 860 ms"><span class="n">3.14</span><span class="t"><i class="django" style="width:87.4%"></i></span><span class="v">860</span></div><div class="row rt" title="3.13 純Py: 984 ms"><span class="n">3.13 純Py</span><span class="t"><i class="django" style="width:100.0%"></i></span><span class="v">984</span></div><div class="row rt" title="PyPy: 463 ms"><span class="n">PyPy</span><span class="t"><i class="django" style="width:47.0%"></i></span><span class="v">463</span></div></figure></div>
+<h4>メモリ (小さいほど良い)</h4><div class="grid"><figure><figcaption>起動直後 <small>MiB</small></figcaption><div class="row rt" title="3.13: 146 MiB"><span class="n">3.13</span><span class="t"><i class="django" style="width:57.2%"></i></span><span class="v">146</span></div><div class="row rt" title="3.14: 151 MiB"><span class="n">3.14</span><span class="t"><i class="django" style="width:59.3%"></i></span><span class="v">151</span></div><div class="row rt" title="3.13 純Py: 139 MiB"><span class="n">3.13 純Py</span><span class="t"><i class="django" style="width:54.3%"></i></span><span class="v">139</span></div><div class="row rt" title="PyPy: 255 MiB"><span class="n">PyPy</span><span class="t"><i class="django" style="width:100.0%"></i></span><span class="v">255</span></div></figure>
+<figure><figcaption>負荷中のピーク (商品一覧) <small>MiB</small></figcaption><div class="row rt" title="3.13: 361 MiB"><span class="n">3.13</span><span class="t"><i class="django" style="width:38.8%"></i></span><span class="v">361</span></div><div class="row rt" title="3.14: 405 MiB"><span class="n">3.14</span><span class="t"><i class="django" style="width:43.5%"></i></span><span class="v">405</span></div><div class="row rt" title="3.13 純Py: 417 MiB"><span class="n">3.13 純Py</span><span class="t"><i class="django" style="width:44.9%"></i></span><span class="v">417</span></div><div class="row rt" title="PyPy: 929 MiB"><span class="n">PyPy</span><span class="t"><i class="django" style="width:100.0%"></i></span><span class="v">929</span></div></figure>
+<figure><figcaption>負荷中のピーク (注文一覧2万件) <small>MiB</small></figcaption><div class="row rt" title="3.13: 447 MiB"><span class="n">3.13</span><span class="t"><i class="django" style="width:42.7%"></i></span><span class="v">447</span></div><div class="row rt" title="3.14: 469 MiB"><span class="n">3.14</span><span class="t"><i class="django" style="width:44.8%"></i></span><span class="v">469</span></div><div class="row rt" title="3.13 純Py: 476 MiB"><span class="n">3.13 純Py</span><span class="t"><i class="django" style="width:45.4%"></i></span><span class="v">476</span></div><div class="row rt" title="PyPy: 1,048 MiB"><span class="n">PyPy</span><span class="t"><i class="django" style="width:100.0%"></i></span><span class="v">1,048</span></div></figure></div></details>
+<details><summary>全数値の表</summary><div class="scroll"><table><tr><th>画面</th><th>言語</th><th>req/s</th><th>アプリCPU ms</th><th>DB CPU ms</th><th>アプリCPU %</th><th>DB CPU %</th><th>メモリ MiB</th><th>p99 ms</th><th>req/s 最小〜最大</th><th>エラー計</th></tr><tr><th>商品一覧</th><th>Laravel</th><td>199</td><td>9.42</td><td>5.67</td><td>186</td><td>112</td><td>121</td><td>143</td><td>194〜200</td><td>0</td></tr><tr><th>商品一覧</th><th>Django</th><td>167</td><td>11.4</td><td>5.27</td><td>191</td><td>88.1</td><td>414</td><td>206</td><td>157〜168</td><td>0</td></tr><tr><th>商品一覧</th><th>Go</th><td>402</td><td>3.43</td><td>4.76</td><td>137</td><td>192</td><td>14.7</td><td>86.3</td><td>399〜405</td><td>0</td></tr><tr><th>商品一覧</th><th>Rust</th><td>433</td><td>0.86</td><td>4.57</td><td>37.6</td><td>198</td><td>61.5</td><td>66.5</td><td>433〜437</td><td>0</td></tr><tr><th>商品一覧 (N+1)</th><th>Laravel</th><td>20.8</td><td>93.9</td><td>85.1</td><td>196</td><td>177</td><td>119</td><td>845</td><td>20.3〜21.0</td><td>0</td></tr><tr><th>商品一覧 (N+1)</th><th>Django</th><td>13.1</td><td>147</td><td>88.5</td><td>194</td><td>115</td><td>391</td><td>1,801</td><td>8.03〜13.3</td><td>0</td></tr><tr><th>商品一覧 (N+1)</th><th>Go</th><td>48.9</td><td>29.6</td><td>39.2</td><td>145</td><td>191</td><td>16.0</td><td>397</td><td>48.7〜49.7</td><td>0</td></tr><tr><th>商品一覧 (N+1)</th><th>Rust</th><td>40.4</td><td>43.3</td><td>49.2</td><td>175</td><td>199</td><td>61.7</td><td>458</td><td>39.2〜40.8</td><td>0</td></tr><tr><th>人気度 (一括取得)</th><th>Laravel</th><td>218</td><td>9.04</td><td>3.90</td><td>197</td><td>84.3</td><td>121</td><td>121</td><td>215〜218</td><td>0</td></tr><tr><th>人気度 (一括取得)</th><th>Django</th><td>226</td><td>8.60</td><td>3.49</td><td>193</td><td>78.3</td><td>379</td><td>161</td><td>220〜231</td><td>0</td></tr><tr><th>人気度 (一括取得)</th><th>Go</th><td>560</td><td>2.55</td><td>3.22</td><td>142</td><td>181</td><td>15.3</td><td>64.6</td><td>537〜563</td><td>0</td></tr><tr><th>人気度 (一括取得)</th><th>Rust</th><td>624</td><td>0.90</td><td>3.07</td><td>56.0</td><td>191</td><td>62.1</td><td>54.5</td><td>604〜628</td><td>0</td></tr><tr><th>人気度 (1件ずつ)</th><th>Laravel</th><td>112</td><td>17.1</td><td>4.03</td><td>192</td><td>44.8</td><td>120</td><td>191</td><td>109〜114</td><td>0</td></tr><tr><th>人気度 (1件ずつ)</th><th>Django</th><td>94.2</td><td>19.7</td><td>3.35</td><td>186</td><td>31.9</td><td>367</td><td>252</td><td>87.6〜101</td><td>0</td></tr><tr><th>人気度 (1件ずつ)</th><th>Go</th><td>256</td><td>5.67</td><td>3.12</td><td>146</td><td>80.5</td><td>13.3</td><td>96.5</td><td>250〜261</td><td>0</td></tr><tr><th>人気度 (1件ずつ)</th><th>Rust</th><td>390</td><td>3.73</td><td>3.04</td><td>146</td><td>119</td><td>61.9</td><td>77.0</td><td>388〜395</td><td>0</td></tr><tr><th>注文一覧 (50件)</th><th>Laravel</th><td>201</td><td>5.43</td><td>9.06</td><td>109</td><td>183</td><td>88.2</td><td>146</td><td>195〜202</td><td>0</td></tr><tr><th>注文一覧 (50件)</th><th>Django</th><td>217</td><td>4.80</td><td>8.55</td><td>102</td><td>184</td><td>355</td><td>173</td><td>185〜223</td><td>0</td></tr><tr><th>注文一覧 (50件)</th><th>Go</th><td>240</td><td>1.23</td><td>8.31</td><td>29.2</td><td>199</td><td>11.8</td><td>97.8</td><td>229〜241</td><td>0</td></tr><tr><th>注文一覧 (50件)</th><th>Rust</th><td>244</td><td>0.57</td><td>8.18</td><td>13.8</td><td>199</td><td>61.2</td><td>93.2</td><td>233〜244</td><td>0</td></tr><tr><th>注文一覧 (2万件)</th><th>Laravel</th><td>4.08</td><td>481</td><td>114</td><td>198</td><td>46.6</td><td>715</td><td>1,331</td><td>4.07〜4.15</td><td>0</td></tr><tr><th>注文一覧 (2万件)</th><th>Django</th><td>1.67</td><td>1,098</td><td>118</td><td>183</td><td>19.4</td><td>478</td><td>4,150</td><td>1.63〜2.04</td><td>0</td></tr><tr><th>注文一覧 (2万件)</th><th>Go</th><td>9.60</td><td>197</td><td>113</td><td>191</td><td>109</td><td>60.1</td><td>571</td><td>9.29〜9.78</td><td>0</td></tr><tr><th>注文一覧 (2万件)</th><th>Rust</th><td>19.4</td><td>27.8</td><td>100</td><td>54.0</td><td>195</td><td>64.9</td><td>297</td><td>18.6〜19.6</td><td>0</td></tr></table></div></details>
+
+<h2 id="batch">2. バッチ処理</h2>
+<h3>2-1. 何を検証するか</h3>
+<div class="scroll text"><table><tr><th>問い</th><th>内容</th><th>見る指標</th></tr><tr><th>B1</th><td>大量データの読み込み・集計・更新で、実装の差はどれだけか</td><td>処理時間</td></tr><tr><th>B2</th><td>分割読み込み・一括更新でどれだけ変わるか</td><td>素直な書き方との差</td></tr><tr><th>B3</th><td>2GiBの制限の中で、最大常駐メモリはどれだけか (最低限必要な量は未検証)</td><td>ピークメモリ</td></tr></table></div>
+<h3>2-2. どういうコードを書いたか</h3>
+<div class="scroll text"><table><tr><th>処理</th><th>素直な書き方</th><th>分割・一括処理</th></tr><tr><th>CSV出力 (明細100万件)</th><td>全件をモデルで読む</td><td>IDで5000件ずつ読む</td></tr><tr><th>商品別の売上集計 (100万件)</th><td>全件を読んでアプリで集計</td><td>5000件ずつ読んでアプリで集計</td></tr><tr><th>注文合計の更新 (2万件)</th><td>注文2万件をまとめて読み、注文ごとに明細を取得して更新</td><td>DBで明細を合計し、1000件ずつUPSERT</td></tr></table></div>
+<p>分割版では、LaravelとDjangoはCSVと集計でモデルオブジェクトも作りません。GoとRustは構造体を作るままです。
+また、Laravelの1件ずつの更新は <code>updated_at</code> も書き換えますが、一括版は <code>total</code> だけです。</p>
+<h4>注文合計の更新 (1件ずつ / まとめて)</h4><details><summary>Laravel</summary><p class='file'>laravel/src/app/Console/Commands/BatchCommand.php</p><pre><code>private function update(bool $tuned): string
+{
+    if (! $tuned) {
+        // 1件ずつ読み、1件ずつ保存する
+        foreach (Order::where(&#x27;id&#x27;, &#x27;&lt;=&#x27;, self::UPDATE_LIMIT)-&gt;get() as $order) {
+            $order-&gt;update([&#x27;total&#x27; =&gt; $order-&gt;items()-&gt;get()-&gt;sum(fn ($i) =&gt; $i-&gt;quantity * $i-&gt;price)]);
+        }
+
+        return &#x27;ok&#x27;;
+    }
+
+    // まとめて集計し、1000件ずつ書き戻す
+    $totals = OrderItem::query()-&gt;toBase()-&gt;where(&#x27;order_id&#x27;, &#x27;&lt;=&#x27;, self::UPDATE_LIMIT)
+        -&gt;groupBy(&#x27;order_id&#x27;)-&gt;selectRaw(&#x27;order_id, SUM(quantity * price) AS total&#x27;)-&gt;pluck(&#x27;total&#x27;, &#x27;order_id&#x27;);
+    Order::query()-&gt;toBase()-&gt;where(&#x27;id&#x27;, &#x27;&lt;=&#x27;, self::UPDATE_LIMIT)-&gt;select(&#x27;id&#x27;, &#x27;user_id&#x27;)
+        -&gt;orderBy(&#x27;id&#x27;)-&gt;get()-&gt;chunk(1000)-&gt;each(fn ($chunk) =&gt; DB::table(&#x27;orders&#x27;)-&gt;upsert(
+            $chunk-&gt;map(fn ($o) =&gt; [&#x27;id&#x27; =&gt; $o-&gt;id, &#x27;user_id&#x27; =&gt; $o-&gt;user_id, &#x27;total&#x27; =&gt; $totals[$o-&gt;id] ?? 0])-&gt;values()-&gt;all(),
+            [&#x27;id&#x27;],
+            [&#x27;total&#x27;],
+        ));
+
+    return &#x27;ok&#x27;;
+}</code></pre></details><details><summary>Django (CPython 3.14 と PyPy で同じコード)</summary><p class='file'>django/batch.py</p><pre><code>def update(tuned):
+    orders = BatchOrder.objects.filter(id__lte=UPDATE_LIMIT).order_by(&quot;id&quot;)
+    if not tuned:
+        for order in orders:
+            order.total = sum(i.quantity * i.price for i in BatchItem.objects.filter(order_id=order.id))
+            order.save(update_fields=[&quot;total&quot;])
+        return &quot;ok&quot;
+    totals = dict(BatchItem.objects.filter(order_id__lte=UPDATE_LIMIT).values(&quot;order_id&quot;)
+                  .annotate(total=Sum(F(&quot;quantity&quot;) * F(&quot;price&quot;))).values_list(&quot;order_id&quot;, &quot;total&quot;))
+    rows = list(orders.only(&quot;id&quot;, &quot;user_id&quot;))
+    for order in rows:
+        order.total = totals.get(order.id, 0)
+    BatchOrder.objects.bulk_create(rows, batch_size=1000, update_conflicts=True, update_fields=[&quot;total&quot;])
+    return &quot;ok&quot;</code></pre></details><details><summary>Go</summary><p class='file'>batch/go/main.go</p><pre><code>func update(tuned bool) string {
+	var orders []Order
+	check(db.Where(&quot;id &lt;= ?&quot;, updateLimit).Order(&quot;id&quot;).Find(&amp;orders).Error)
+	if !tuned {
+		for _, o := range orders {
+			var items []OrderItem
+			check(db.Where(&quot;order_id = ?&quot;, o.ID).Find(&amp;items).Error)
+			var total uint64
+			for _, i := range items {
+				total += i.Quantity * i.Price
+			}
+			check(db.Model(&amp;o).Update(&quot;total&quot;, total).Error)
+		}
+		return &quot;ok&quot;
+	}
+	var rows []struct{ OrderID, Total uint64 }
+	check(db.Model(&amp;OrderItem{}).Select(&quot;order_id, SUM(quantity * price) AS total&quot;).
+		Where(&quot;order_id &lt;= ?&quot;, updateLimit).Group(&quot;order_id&quot;).Scan(&amp;rows).Error)
+	totals := make(map[uint64]uint64, len(rows))
+	for _, r := range rows {
+		totals[r.OrderID] = r.Total
+	}
+	for i := range orders {
+		orders[i].Total = totals[orders[i].ID]
+	}
+	check(db.Clauses(clause.OnConflict{DoUpdates: clause.AssignmentColumns([]string{&quot;total&quot;})}).
+		CreateInBatches(&amp;orders, 1000).Error)
+	return &quot;ok&quot;
+}</code></pre></details><details><summary>Rust</summary><p class='file'>batch/rust/src/main.rs</p><pre><code>async fn update(db: &amp;DbConn, tuned: bool) -&gt; Result&lt;String&gt; {
+    let orders = order::Entity::find()
+        .filter(order::Column::Id.lte(UPDATE_LIMIT))
+        .order_by_asc(order::Column::Id)
+        .all(db)
+        .await?;
+    if !tuned {
+        for o in orders {
+            let items = order_item::Entity::find().filter(order_item::Column::OrderId.eq(o.id)).all(db).await?;
+            let total: u64 = items.iter().map(|i| u64::from(i.quantity) * u64::from(i.price)).sum();
+            let mut active = o.into_active_model();
+            active.total = Set(u32::try_from(total)?);
+            active.update(db).await?;
+        }
+        return Ok(&quot;ok&quot;.into());
+    }
+    let sum = Func::sum(Expr::col(order_item::Column::Quantity).mul(Expr::col(order_item::Column::Price)));
+    let totals: HashMap&lt;u64, u64&gt; = order_item::Entity::find()
+        .select_only()
+        .column(order_item::Column::OrderId)
+        .expr(Func::cast_as(sum, Alias::new(&quot;UNSIGNED&quot;)))
+        .filter(order_item::Column::OrderId.lte(UPDATE_LIMIT))
+        .group_by(order_item::Column::OrderId)
+        .into_tuple::&lt;(u64, u64)&gt;()
+        .all(db)
+        .await?
+        .into_iter()
+        .collect();
+    for chunk in orders.chunks(1000) {
+        let rows = chunk
+            .iter()
+            .map(|o| {
+                Ok(order::ActiveModel {
+                    id: Set(o.id),
+                    user_id: Set(o.user_id),
+                    total: Set(u32::try_from(totals.get(&amp;o.id).copied().unwrap_or(0))?),
+                })
+            })
+            .collect::&lt;Result&lt;Vec&lt;_&gt;&gt;&gt;()?;
+        order::Entity::insert_many(rows)
+            .on_conflict(OnConflict::column(order::Column::Id).update_column(order::Column::Total).to_owned())
+            .exec(db)
+            .await?;
+    }
+    Ok(&quot;ok&quot;.into())
+}</code></pre></details>
+<h3>2-3. どういうテスト設計か</h3>
+<div class="scroll text"><table><tr><th>項目</th><th>内容</th></tr><tr><th>データ</th><td>別のDBに明細1,000,004件。固定の式で作るので毎回同じ</td></tr><tr><th>実行</th><td>2コア・2GB (スワップなし)。1処理ごとに新しいコンテナ。3回の中央値。起動時間は含まない</td></tr><tr><th>実行環境</th><td>PHP 8.3 CLI (opcache/JITなし)、CPython 3.14、PyPy 3.11、Go、Rust。WebのDjango (CPython 3.13) とは版が違う</td></tr><tr><th>照合</th><td>CSVは書き込み時の行数と単価合計、集計は売上1位の商品と総額、更新はDBに書いた合計の総和。全行の一致やCSVの中身は未確認</td></tr><tr><th>メモリ</th><td>プロセスの最大常駐メモリ (VmHWM)</td></tr></table></div>
+<h3>2-4. 実際の結果 (素直な書き方 → 分割・一括処理)</h3>
+<h4>処理時間 (秒)</h4><div class="scroll"><table><tr><th>処理</th><th>Laravel</th><th>Django (CPython 3.14)</th><th>Django (PyPy)</th><th>Go</th><th>Rust</th></tr><tr><th>CSV出力 (100万件)</th><td>31.9 → 3.6</td><td>11.0 → 2.8</td><td>4.5 → 4.0</td><td>4.8 → 3.0</td><td>1.1 → 1.7</td></tr><tr><th>商品別の売上集計 (100万件)</th><td>23.6 → 2.1</td><td>9.2 → 0.9</td><td>3.3 → 1.4</td><td>3.7 → 2.5</td><td>1.7 → 1.5</td></tr><tr><th>注文合計の更新 (2万件)</th><td>54.7 → 1.1</td><td>44.4 → 1.1</td><td>44.2 → 1.1</td><td>41.1 → 0.6</td><td>44.0 → 0.5</td></tr></table></div>
+<h4>ピークメモリ (MiB)</h4><div class="scroll"><table><tr><th>処理</th><th>Laravel</th><th>Django (CPython 3.14)</th><th>Django (PyPy)</th><th>Go</th><th>Rust</th></tr><tr><th>CSV出力 (100万件)</th><td>1218 → 52</td><td>618 → 50</td><td>547 → 133</td><td>170 → 12</td><td>288 → 6</td></tr><tr><th>商品別の売上集計 (100万件)</th><td>1218 → 52</td><td>618 → 50</td><td>542 → 139</td><td>142 → 12</td><td>288 → 6</td></tr><tr><th>注文合計の更新 (2万件)</th><td>91 → 58</td><td>55 → 55</td><td>143 → 130</td><td>12 → 12</td><td>8 → 8</td></tr></table></div>
+<p>RustのCSV出力は、分割すると1.1→1.7秒に遅くなっています (原因は調べていません)。短い処理には、回によって2〜3倍違う例があります。小さな差は順位とみなさないでください。</p>
+<h3>2-5. 詳細結果</h3>
+<details><summary>グラフ</summary><p>アプリは2コア・2GB(スワップなし)、DBは別に用意した明細100万件。3回の中央値で、起動時間は含みません。
+どれも小さいほど良い値です。同じ枠の中は同じ目盛りです。</p>
+<p>「分割・一括処理」は、読み込みを5000件ずつに分け、更新はDB側で合計して1000件ずつ書き戻します。
+LaravelとDjangoは、CSV出力と集計の読み込みでモデルオブジェクトを作るのもやめています。
+ばらつきが大きく、数秒以下の処理は2〜3倍ぶれた回があるので、小さな差は順位とみなさないでください。</p>
+<h4>処理時間</h4><div class="grid"><figure><figcaption>CSV出力 (100万件) <small>秒</small></figcaption><h3>素直な書き方</h3><div class="row bt" title="Laravel / 素直な書き方: 31.9 秒"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:100.0%"></i></span><span class="v">31.9</span></div><div class="row bt" title="Django (CPython 3.14) / 素直な書き方: 11.0 秒"><span class="n">Django (CPython 3.14)</span><span class="t"><i class="django" style="width:34.5%"></i></span><span class="v">11.0</span></div><div class="row bt" title="Django (PyPy) / 素直な書き方: 4.53 秒"><span class="n">Django (PyPy)</span><span class="t"><i class="django" style="width:14.2%"></i></span><span class="v">4.53</span></div><div class="row bt" title="Go / 素直な書き方: 4.82 秒"><span class="n">Go</span><span class="t"><i class="go" style="width:15.1%"></i></span><span class="v">4.82</span></div><div class="row bt" title="Rust / 素直な書き方: 1.06 秒"><span class="n">Rust</span><span class="t"><i class="rust" style="width:3.3%"></i></span><span class="v">1.06</span></div><h3>分割・一括処理</h3><div class="row bt" title="Laravel / 分割・一括処理: 3.57 秒"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:11.2%"></i></span><span class="v">3.57</span></div><div class="row bt" title="Django (CPython 3.14) / 分割・一括処理: 2.85 秒"><span class="n">Django (CPython 3.14)</span><span class="t"><i class="django" style="width:8.9%"></i></span><span class="v">2.85</span></div><div class="row bt" title="Django (PyPy) / 分割・一括処理: 4.03 秒"><span class="n">Django (PyPy)</span><span class="t"><i class="django" style="width:12.6%"></i></span><span class="v">4.03</span></div><div class="row bt" title="Go / 分割・一括処理: 3.03 秒"><span class="n">Go</span><span class="t"><i class="go" style="width:9.5%"></i></span><span class="v">3.03</span></div><div class="row bt" title="Rust / 分割・一括処理: 1.65 秒"><span class="n">Rust</span><span class="t"><i class="rust" style="width:5.2%"></i></span><span class="v">1.65</span></div></figure><figure><figcaption>商品別の売上集計 (100万件) <small>秒</small></figcaption><h3>素直な書き方</h3><div class="row bt" title="Laravel / 素直な書き方: 23.6 秒"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:100.0%"></i></span><span class="v">23.6</span></div><div class="row bt" title="Django (CPython 3.14) / 素直な書き方: 9.23 秒"><span class="n">Django (CPython 3.14)</span><span class="t"><i class="django" style="width:39.2%"></i></span><span class="v">9.23</span></div><div class="row bt" title="Django (PyPy) / 素直な書き方: 3.26 秒"><span class="n">Django (PyPy)</span><span class="t"><i class="django" style="width:13.8%"></i></span><span class="v">3.26</span></div><div class="row bt" title="Go / 素直な書き方: 3.68 秒"><span class="n">Go</span><span class="t"><i class="go" style="width:15.6%"></i></span><span class="v">3.68</span></div><div class="row bt" title="Rust / 素直な書き方: 1.68 秒"><span class="n">Rust</span><span class="t"><i class="rust" style="width:7.1%"></i></span><span class="v">1.68</span></div><h3>分割・一括処理</h3><div class="row bt" title="Laravel / 分割・一括処理: 2.14 秒"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:9.1%"></i></span><span class="v">2.14</span></div><div class="row bt" title="Django (CPython 3.14) / 分割・一括処理: 0.94 秒"><span class="n">Django (CPython 3.14)</span><span class="t"><i class="django" style="width:4.0%"></i></span><span class="v">0.94</span></div><div class="row bt" title="Django (PyPy) / 分割・一括処理: 1.44 秒"><span class="n">Django (PyPy)</span><span class="t"><i class="django" style="width:6.1%"></i></span><span class="v">1.44</span></div><div class="row bt" title="Go / 分割・一括処理: 2.47 秒"><span class="n">Go</span><span class="t"><i class="go" style="width:10.5%"></i></span><span class="v">2.47</span></div><div class="row bt" title="Rust / 分割・一括処理: 1.46 秒"><span class="n">Rust</span><span class="t"><i class="rust" style="width:6.2%"></i></span><span class="v">1.46</span></div></figure><figure><figcaption>注文合計の更新 (2万件) <small>秒</small></figcaption><h3>素直な書き方</h3><div class="row bt" title="Laravel / 素直な書き方: 54.7 秒"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:100.0%"></i></span><span class="v">54.7</span></div><div class="row bt" title="Django (CPython 3.14) / 素直な書き方: 44.4 秒"><span class="n">Django (CPython 3.14)</span><span class="t"><i class="django" style="width:81.2%"></i></span><span class="v">44.4</span></div><div class="row bt" title="Django (PyPy) / 素直な書き方: 44.2 秒"><span class="n">Django (PyPy)</span><span class="t"><i class="django" style="width:80.8%"></i></span><span class="v">44.2</span></div><div class="row bt" title="Go / 素直な書き方: 41.1 秒"><span class="n">Go</span><span class="t"><i class="go" style="width:75.1%"></i></span><span class="v">41.1</span></div><div class="row bt" title="Rust / 素直な書き方: 44.0 秒"><span class="n">Rust</span><span class="t"><i class="rust" style="width:80.4%"></i></span><span class="v">44.0</span></div><h3>分割・一括処理</h3><div class="row bt" title="Laravel / 分割・一括処理: 1.06 秒"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:1.9%"></i></span><span class="v">1.06</span></div><div class="row bt" title="Django (CPython 3.14) / 分割・一括処理: 1.11 秒"><span class="n">Django (CPython 3.14)</span><span class="t"><i class="django" style="width:2.0%"></i></span><span class="v">1.11</span></div><div class="row bt" title="Django (PyPy) / 分割・一括処理: 1.06 秒"><span class="n">Django (PyPy)</span><span class="t"><i class="django" style="width:1.9%"></i></span><span class="v">1.06</span></div><div class="row bt" title="Go / 分割・一括処理: 0.56 秒"><span class="n">Go</span><span class="t"><i class="go" style="width:1.0%"></i></span><span class="v">0.56</span></div><div class="row bt" title="Rust / 分割・一括処理: 0.49 秒"><span class="n">Rust</span><span class="t"><i class="rust" style="width:0.9%"></i></span><span class="v">0.49</span></div></figure></div>
+<h4>ピークメモリ</h4><div class="grid"><figure><figcaption>CSV出力 (100万件) <small>MiB</small></figcaption><h3>素直な書き方</h3><div class="row bt" title="Laravel / 素直な書き方: 1,218 MiB"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:100.0%"></i></span><span class="v">1,218</span></div><div class="row bt" title="Django (CPython 3.14) / 素直な書き方: 618 MiB"><span class="n">Django (CPython 3.14)</span><span class="t"><i class="django" style="width:50.7%"></i></span><span class="v">618</span></div><div class="row bt" title="Django (PyPy) / 素直な書き方: 547 MiB"><span class="n">Django (PyPy)</span><span class="t"><i class="django" style="width:44.9%"></i></span><span class="v">547</span></div><div class="row bt" title="Go / 素直な書き方: 170 MiB"><span class="n">Go</span><span class="t"><i class="go" style="width:13.9%"></i></span><span class="v">170</span></div><div class="row bt" title="Rust / 素直な書き方: 288 MiB"><span class="n">Rust</span><span class="t"><i class="rust" style="width:23.6%"></i></span><span class="v">288</span></div><h3>分割・一括処理</h3><div class="row bt" title="Laravel / 分割・一括処理: 52.2 MiB"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:4.3%"></i></span><span class="v">52.2</span></div><div class="row bt" title="Django (CPython 3.14) / 分割・一括処理: 50.4 MiB"><span class="n">Django (CPython 3.14)</span><span class="t"><i class="django" style="width:4.1%"></i></span><span class="v">50.4</span></div><div class="row bt" title="Django (PyPy) / 分割・一括処理: 133 MiB"><span class="n">Django (PyPy)</span><span class="t"><i class="django" style="width:11.0%"></i></span><span class="v">133</span></div><div class="row bt" title="Go / 分割・一括処理: 12.2 MiB"><span class="n">Go</span><span class="t"><i class="go" style="width:1.0%"></i></span><span class="v">12.2</span></div><div class="row bt" title="Rust / 分割・一括処理: 5.68 MiB"><span class="n">Rust</span><span class="t"><i class="rust" style="width:0.5%"></i></span><span class="v">5.68</span></div></figure><figure><figcaption>商品別の売上集計 (100万件) <small>MiB</small></figcaption><h3>素直な書き方</h3><div class="row bt" title="Laravel / 素直な書き方: 1,218 MiB"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:100.0%"></i></span><span class="v">1,218</span></div><div class="row bt" title="Django (CPython 3.14) / 素直な書き方: 618 MiB"><span class="n">Django (CPython 3.14)</span><span class="t"><i class="django" style="width:50.7%"></i></span><span class="v">618</span></div><div class="row bt" title="Django (PyPy) / 素直な書き方: 542 MiB"><span class="n">Django (PyPy)</span><span class="t"><i class="django" style="width:44.5%"></i></span><span class="v">542</span></div><div class="row bt" title="Go / 素直な書き方: 142 MiB"><span class="n">Go</span><span class="t"><i class="go" style="width:11.7%"></i></span><span class="v">142</span></div><div class="row bt" title="Rust / 素直な書き方: 288 MiB"><span class="n">Rust</span><span class="t"><i class="rust" style="width:23.6%"></i></span><span class="v">288</span></div><h3>分割・一括処理</h3><div class="row bt" title="Laravel / 分割・一括処理: 52.5 MiB"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:4.3%"></i></span><span class="v">52.5</span></div><div class="row bt" title="Django (CPython 3.14) / 分割・一括処理: 50.4 MiB"><span class="n">Django (CPython 3.14)</span><span class="t"><i class="django" style="width:4.1%"></i></span><span class="v">50.4</span></div><div class="row bt" title="Django (PyPy) / 分割・一括処理: 139 MiB"><span class="n">Django (PyPy)</span><span class="t"><i class="django" style="width:11.4%"></i></span><span class="v">139</span></div><div class="row bt" title="Go / 分割・一括処理: 12.2 MiB"><span class="n">Go</span><span class="t"><i class="go" style="width:1.0%"></i></span><span class="v">12.2</span></div><div class="row bt" title="Rust / 分割・一括処理: 5.82 MiB"><span class="n">Rust</span><span class="t"><i class="rust" style="width:0.5%"></i></span><span class="v">5.82</span></div></figure><figure><figcaption>注文合計の更新 (2万件) <small>MiB</small></figcaption><h3>素直な書き方</h3><div class="row bt" title="Laravel / 素直な書き方: 90.6 MiB"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:63.5%"></i></span><span class="v">90.6</span></div><div class="row bt" title="Django (CPython 3.14) / 素直な書き方: 54.8 MiB"><span class="n">Django (CPython 3.14)</span><span class="t"><i class="django" style="width:38.4%"></i></span><span class="v">54.8</span></div><div class="row bt" title="Django (PyPy) / 素直な書き方: 143 MiB"><span class="n">Django (PyPy)</span><span class="t"><i class="django" style="width:100.0%"></i></span><span class="v">143</span></div><div class="row bt" title="Go / 素直な書き方: 12.4 MiB"><span class="n">Go</span><span class="t"><i class="go" style="width:8.7%"></i></span><span class="v">12.4</span></div><div class="row bt" title="Rust / 素直な書き方: 8.14 MiB"><span class="n">Rust</span><span class="t"><i class="rust" style="width:5.7%"></i></span><span class="v">8.14</span></div><h3>分割・一括処理</h3><div class="row bt" title="Laravel / 分割・一括処理: 58.4 MiB"><span class="n">Laravel</span><span class="t"><i class="laravel" style="width:40.9%"></i></span><span class="v">58.4</span></div><div class="row bt" title="Django (CPython 3.14) / 分割・一括処理: 54.9 MiB"><span class="n">Django (CPython 3.14)</span><span class="t"><i class="django" style="width:38.4%"></i></span><span class="v">54.9</span></div><div class="row bt" title="Django (PyPy) / 分割・一括処理: 130 MiB"><span class="n">Django (PyPy)</span><span class="t"><i class="django" style="width:91.1%"></i></span><span class="v">130</span></div><div class="row bt" title="Go / 分割・一括処理: 12.0 MiB"><span class="n">Go</span><span class="t"><i class="go" style="width:8.4%"></i></span><span class="v">12.0</span></div><div class="row bt" title="Rust / 分割・一括処理: 8.14 MiB"><span class="n">Rust</span><span class="t"><i class="rust" style="width:5.7%"></i></span><span class="v">8.14</span></div></figure></div></details>
+<details><summary>各回の値</summary><div class="scroll"><table><tr><th>処理 / 書き方 / 実装</th><th>1回目</th><th>2回目</th><th>3回目</th></tr><tr><th>CSV出力 (100万件) / 素直 / Laravel</th><td>31.92秒</td><td>33.53秒</td><td>30.53秒</td></tr><tr><th>CSV出力 (100万件) / 素直 / Django (CPython 3.14)</th><td>10.50秒</td><td>11.01秒</td><td>13.24秒</td></tr><tr><th>CSV出力 (100万件) / 素直 / Django (PyPy)</th><td>4.53秒</td><td>4.45秒</td><td>4.93秒</td></tr><tr><th>CSV出力 (100万件) / 素直 / Go</th><td>4.82秒</td><td>2.86秒</td><td>4.82秒</td></tr><tr><th>CSV出力 (100万件) / 素直 / Rust</th><td>1.64秒</td><td>0.77秒</td><td>1.06秒</td></tr><tr><th>CSV出力 (100万件) / 分割・一括 / Laravel</th><td>3.01秒</td><td>5.72秒</td><td>3.57秒</td></tr><tr><th>CSV出力 (100万件) / 分割・一括 / Django (CPython 3.14)</th><td>1.48秒</td><td>2.92秒</td><td>2.85秒</td></tr><tr><th>CSV出力 (100万件) / 分割・一括 / Django (PyPy)</th><td>1.89秒</td><td>4.27秒</td><td>4.03秒</td></tr><tr><th>CSV出力 (100万件) / 分割・一括 / Go</th><td>3.78秒</td><td>3.03秒</td><td>2.69秒</td></tr><tr><th>CSV出力 (100万件) / 分割・一括 / Rust</th><td>1.57秒</td><td>2.08秒</td><td>1.65秒</td></tr><tr><th>商品別の売上集計 (100万件) / 素直 / Laravel</th><td>27.01秒</td><td>23.18秒</td><td>23.57秒</td></tr><tr><th>商品別の売上集計 (100万件) / 素直 / Django (CPython 3.14)</th><td>4.82秒</td><td>9.23秒</td><td>9.61秒</td></tr><tr><th>商品別の売上集計 (100万件) / 素直 / Django (PyPy)</th><td>3.26秒</td><td>2.61秒</td><td>3.39秒</td></tr><tr><th>商品別の売上集計 (100万件) / 素直 / Go</th><td>3.68秒</td><td>5.45秒</td><td>3.66秒</td></tr><tr><th>商品別の売上集計 (100万件) / 素直 / Rust</th><td>1.68秒</td><td>1.63秒</td><td>1.84秒</td></tr><tr><th>商品別の売上集計 (100万件) / 分割・一括 / Laravel</th><td>2.65秒</td><td>2.13秒</td><td>2.14秒</td></tr><tr><th>商品別の売上集計 (100万件) / 分割・一括 / Django (CPython 3.14)</th><td>1.40秒</td><td>0.87秒</td><td>0.94秒</td></tr><tr><th>商品別の売上集計 (100万件) / 分割・一括 / Django (PyPy)</th><td>2.50秒</td><td>1.44秒</td><td>1.17秒</td></tr><tr><th>商品別の売上集計 (100万件) / 分割・一括 / Go</th><td>2.67秒</td><td>2.40秒</td><td>2.47秒</td></tr><tr><th>商品別の売上集計 (100万件) / 分割・一括 / Rust</th><td>1.46秒</td><td>1.60秒</td><td>1.38秒</td></tr><tr><th>注文合計の更新 (2万件) / 素直 / Laravel</th><td>63.08秒</td><td>54.70秒</td><td>51.69秒</td></tr><tr><th>注文合計の更新 (2万件) / 素直 / Django (CPython 3.14)</th><td>48.63秒</td><td>44.45秒</td><td>44.41秒</td></tr><tr><th>注文合計の更新 (2万件) / 素直 / Django (PyPy)</th><td>55.67秒</td><td>43.00秒</td><td>44.23秒</td></tr><tr><th>注文合計の更新 (2万件) / 素直 / Go</th><td>57.00秒</td><td>38.70秒</td><td>41.06秒</td></tr><tr><th>注文合計の更新 (2万件) / 素直 / Rust</th><td>53.54秒</td><td>44.00秒</td><td>43.27秒</td></tr><tr><th>注文合計の更新 (2万件) / 分割・一括 / Laravel</th><td>1.17秒</td><td>0.92秒</td><td>1.06秒</td></tr><tr><th>注文合計の更新 (2万件) / 分割・一括 / Django (CPython 3.14)</th><td>1.11秒</td><td>1.18秒</td><td>0.96秒</td></tr><tr><th>注文合計の更新 (2万件) / 分割・一括 / Django (PyPy)</th><td>0.85秒</td><td>1.06秒</td><td>1.13秒</td></tr><tr><th>注文合計の更新 (2万件) / 分割・一括 / Go</th><td>0.72秒</td><td>0.56秒</td><td>0.26秒</td></tr><tr><th>注文合計の更新 (2万件) / 分割・一括 / Rust</th><td>0.65秒</td><td>0.49秒</td><td>0.28秒</td></tr></table></div></details>
+
+<h2 id="todo">3. 検証していないこと</h2>
+<ul><li>JSON API、登録・更新のWebリクエスト、認証・セッション</li><li>移行の実装工数、保守性、テストの書きやすさ</li>
+<li>非同期処理、キュー、定期実行</li><li>本番に近い環境 (Linuxホスト、DBを別ホストに置く)、長時間の負荷</li>
+<li>DBのCPUを増減させる対照実験、キャッシュのヒット率</li></ul>
+<h2>付録</h2>
+<details><summary>生SQLからORMにした影響 (参考)</summary><p>別々の回に各10秒を1回測った値で、取得列と合計の式を直す前のものです。参考にとどめてください。</p><div class="scroll"><table><tr><th></th><th colspan="3">Go (→ GORM)</th><th colspan="3">Rust (→ SeaORM)</th></tr><tr><th>画面 (req/s)</th><th>生SQL</th><th>ORM</th><th>差</th><th>生SQL</th><th>ORM</th><th>差</th></tr><tr><th>商品一覧</th><td>528</td><td>371</td><td>-30%</td><td>558</td><td>529</td><td>-5%</td></tr><tr><th>商品一覧 (N+1)</th><td>44.7</td><td>46.1</td><td>+3%</td><td>39.1</td><td>35.9</td><td>-8%</td></tr><tr><th>人気度 (一括取得)</th><td>794</td><td>516</td><td>-35%</td><td>986</td><td>945</td><td>-4%</td></tr><tr><th>人気度 (1件ずつ)</th><td>279</td><td>237</td><td>-15%</td><td>435</td><td>397</td><td>-9%</td></tr><tr><th>注文一覧 (50件)</th><td>240</td><td>226</td><td>-6%</td><td>256</td><td>246</td><td>-4%</td></tr><tr><th>注文一覧 (2万件)</th><td>11.6</td><td>8.52</td><td>-27%</td><td>18.8</td><td>18.5</td><td>-2%</td></tr></table></div></details>
+<p>この内容は、Codex (GPT Astra) に妥当性を確認してもらい、指摘を反映したあと、Claude Opus で再確認しました。Astraの確認は再計測前の下書きに対するもので (bench/astra-draft-review.md)、数値はその後の計測から作っています。そのあとの追記 (冒頭の結論の追加、用語、版と設定、改善前後のコード) は、この2つの確認を受けていません。</p>
+</body></html>
